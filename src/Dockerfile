@@ -1,14 +1,18 @@
 ARG OL_VERSION=8
 FROM oraclelinux:${OL_VERSION}
 ARG OL_VERSION
-ARG CHROME_FOR_TESTING_VERSION=153.0.8010.36
 
-# メタデータラベル
-LABEL org.opencontainers.image.title="Oracle Linux ${OL_VERSION} Development Container"
-LABEL org.opencontainers.image.description="Oracle Linux ${OL_VERSION} based development container with Node.js, Java, .NET, Python, Doxygen, PlantUML, Inkscape, and other development tools"
-LABEL org.opencontainers.image.licenses="GPL-2.0 AND GPL-3.0-or-later AND Apache-2.0 AND LGPL-2.1-or-later AND MIT AND BSD-3-Clause AND PSF-2.0 AND OFL-1.1 AND LicenseRef-Google-Chrome"
-LABEL org.opencontainers.image.vendor="hondarer"
-LABEL org.opencontainers.image.base.name="oraclelinux:${OL_VERSION}"
+# レイヤーの並び順について
+# 上のレイヤーが変わると、それより下のレイヤーはすべて再ビルドされます。
+# そのため、ビルドに時間がかかり変更の少ないもの (dnf、LLVM、Doxygen、Git) を上に、
+# 更新頻度が高く短時間で済むもの (npm、pip、個別ツール) を下に置き、ツールごとに RUN を分けています。
+# - ツールを追加・更新するときは、該当する RUN だけを編集してください。
+# - ARG は、宣言より下のすべての RUN のキャッシュキーに含まれます。使う RUN の直前で宣言してください。
+# - 削除は、ファイルを作成した RUN と同じ RUN で行ってください (別レイヤーで消してもイメージは小さくなりません)。
+# - bind mount したファイルの変更は、podman 4.9 ではキャッシュを無効化しません。
+#   イメージの内容を左右するファイル (compact-image.py、インストーラー、fonts/、keys/) は COPY で配置します。
+#   bind mount は、取得の補助だけを行い内容を左右しないもの (dnf-retry.sh、download-lib.sh) と、
+#   URL から取得するものと同じファイルの事前ダウンロード (packages/) に限ります。
 
 # ポート 22 を公開する宣言
 EXPOSE 22
@@ -37,13 +41,14 @@ RUN echo "Listing users with UID >= 1000:"; \
         groupdel "$group" 2>/dev/null || true; \
     done
 
+# サイズ削減スクリプト
+# 各 RUN の末尾で実行し、最後の RUN (SSH ホストキー) で /tmp ごと削除する。
+# 整理ルールはすべてのレイヤーの内容に影響するため、変更時に全体を再ビルドするよう COPY で配置する。
+COPY compact-image.py /tmp/compact-image.py
+
 # パッケージのインストール
 # ベースイメージが最新である場合、dnf update -y はビルド時間のみを増加させるため実行しません。
-COPY verify-ca-trust.py /usr/local/libexec/verify-ca-trust.py
-COPY ca_distrust.py /usr/local/libexec/ca_distrust.py
-COPY security/emudhra-roots.pem /usr/local/share/oracle-linux-dev-container/emudhra-roots.pem
-RUN --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,readonly \
-    --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
+RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
     # ミラー同期ずれなどの一時的な失敗に備え、ネットワークを使う dnf 操作はリトライする。
     dnf_retry() { bash /tmp/dnf-retry.sh "$@"; } && \
     dnf_retry --refresh install -y 'ca-certificates >= 2026.2.92_v9.0.319' && \
@@ -257,7 +262,106 @@ RUN --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,reado
     if [ "${OL_VERSION}" = "9" ]; then \
         /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 9)'; \
     fi && \
-    PUPPETEER_SKIP_DOWNLOAD=true npm install --global --prefix /usr/local \
+    python -B /tmp/compact-image.py base && \
+    # ビルド時に有効化したリポジトリを既定で無効化
+    if [ "${OL_VERSION}" = "8" ]; then \
+        dnf config-manager --disable ol8_codeready_builder 2>/dev/null || true; \
+        dnf config-manager --disable ol8_developer_EPEL 2>/dev/null || true; \
+        dnf config-manager --disable ol8_developer_EPEL_modular 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
+    elif [ "${OL_VERSION}" = "9" ]; then \
+        dnf config-manager --disable ol9_codeready_builder 2>/dev/null || true; \
+        dnf config-manager --disable ol9_developer_EPEL 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
+    else \
+        dnf config-manager --disable ol10_codeready_builder 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
+        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
+    fi && \
+    dnf clean all && \
+    rm -f /var/log/dnf* /var/log/hawkey.log && \
+    rm -rf /var/cache/dnf /root/.cache/pip /root/.npm
+
+# ロケールを設定
+ENV LANG=ja_JP.UTF-8
+
+# clang-format (LLVM 23.1.1 ソースビルド)
+# ビルド時間が最も長いため、dnf の直後に置いて他ツールの更新から切り離す。
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
+    LLVM_VER="23.1.1" && \
+    LLVM_TARBALL="llvm-project-${LLVM_VER}.src.tar.xz" && \
+    cd /tmp && \
+    download_required "llvm-project" "/tmp/${LLVM_TARBALL}" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/${LLVM_TARBALL}" "${LLVM_TARBALL}" && \
+    tar xfJ "${LLVM_TARBALL}" && \
+    cd "llvm-project-${LLVM_VER}.src" && \
+    cmake -S llvm -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DLLVM_ENABLE_PROJECTS="clang" \
+        -DLLVM_TARGETS_TO_BUILD="X86" \
+        -DLLVM_INCLUDE_TESTS=OFF \
+        -DLLVM_INCLUDE_EXAMPLES=OFF \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_ENABLE_TERMINFO=OFF && \
+    cmake --build build --target clang-format -j"$(nproc)" && \
+    install -m 0755 build/bin/clang-format /usr/local/bin/ && \
+    install -m 0755 clang/tools/clang-format/git-clang-format /usr/local/bin/ && \
+    cd /tmp && rm -rf "llvm-project-${LLVM_VER}.src" && \
+    rm -f "/tmp/${LLVM_TARBALL}" && \
+    python -B /tmp/compact-image.py packages
+
+# Doxygen 1.17.0 (ソースビルド)
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
+    # OL8 標準の flex 2.6.1 では Doxygen の scanner を生成できないことがあるため、ビルド時だけ 2.6.3 を使用する。
+    DOXYGEN_FLEX_ARG="" && \
+    if [ "${OL_VERSION}" = "8" ]; then \
+        cd /tmp && \
+        download_required "flex" "/tmp/flex-2.6.3.tar.gz" "https://github.com/westes/flex/releases/download/v2.6.3/flex-2.6.3.tar.gz" "flex-2.6.3.tar.gz" && \
+        tar xfz flex-2.6.3.tar.gz && \
+        cd flex-2.6.3 && \
+        ./configure --prefix=/tmp/flex-2.6.3-install && \
+        make -j"$(nproc)" && \
+        make install && \
+        DOXYGEN_FLEX_ARG="-DFLEX_EXECUTABLE=/tmp/flex-2.6.3-install/bin/flex"; \
+    fi && \
+    # doxygen
+    # 1.18.0 は C 関数を自己参照と誤判定する回帰があるため使用しない (doxygen/doxygen#12385)。
+    # 1.19.0 以降がリリースされるまで 1.17.0 に固定する。
+    cd /tmp && \
+    download_required "doxygen" "/tmp/doxygen-1.17.0.src.tar.gz" "https://doxygen.nl/files/doxygen-1.17.0.src.tar.gz" "doxygen-1.17.0.src.tar.gz" "https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.src.tar.gz" && \
+    tar xfz doxygen-1.17.0.src.tar.gz && \
+    cd doxygen-1.17.0 && \
+    mkdir build && \
+    cd build && \
+    cmake -G "Unix Makefiles" \
+        -D CMAKE_BUILD_TYPE=Release \
+        -D CMAKE_INSTALL_PREFIX=/usr/local \
+        -D build_wizard=OFF \
+        ${DOXYGEN_FLEX_ARG} \
+        -W no-dev .. && \
+    # flex/m4 による scanner 生成の既知の不安定性を避けるため、Doxygen は直列ビルドする。
+    make -j1 && \
+    make install && \
+    cd /tmp && \
+    rm -rf doxygen-1.17.0 flex-2.6.3 flex-2.6.3-install && \
+    rm -f /tmp/doxygen-1.17.0.src.tar.gz /tmp/flex-2.6.3.tar.gz && \
+    python -B /tmp/compact-image.py packages
+
+# Git 2.56.0 (OL8/9/10 共通のソースビルド、補完・man ページを含む)
+# COPY によりインストーラー変更時にビルドキャッシュを無効化する。
+COPY install-git.sh /tmp/install-git.sh
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    bash /tmp/install-git.sh "${OL_VERSION}" && \
+    python -B /tmp/compact-image.py git && \
+    rm -f /tmp/install-git.sh
+
+# Node.js のグローバルパッケージ
+RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --global --prefix /usr/local \
         @antfu/ni@30.5.0 \
         pnpm@12.5.1 \
         @marp-team/marp-cli@4.5.1 \
@@ -293,13 +397,20 @@ RUN --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,reado
     test -x /usr/local/bin/mmdc && \
     test -x /usr/local/bin/widdershins && \
     test -x /usr/local/bin/textlint && \
-    # ドキュメント生成・変換の依存と libclang を、既定の Python へグローバル導入します。
-    # pymdown-extensions と watchdog は推移的依存として導入します。
-    # libclang は Clang Python Bindings (clang.cindex) と同梱の libclang.so を導入します。
-    # pip は独自の certifi を同梱するため、OS 更新とは別に対策版へ更新する。
-    # 更新済み OS ストアの curl と公開 SHA256 で bootstrap する。
-    # ensurepip の参照先にも配置し、新規 venv が古い pip を導入することを防ぐ。
-    PYTHON_WHEEL_DIR="$(python -c 'import sysconfig; print(sysconfig.get_config_var("WHEEL_PKG_DIR"))')" && \
+    python -B /tmp/compact-image.py base && \
+    rm -rf /root/.npm
+
+# Python のグローバルパッケージと CA 信頼設定の検証
+COPY verify-ca-trust.py /usr/local/libexec/verify-ca-trust.py
+COPY ca_distrust.py /usr/local/libexec/ca_distrust.py
+COPY security/emudhra-roots.pem /usr/local/share/oracle-linux-dev-container/emudhra-roots.pem
+# ドキュメント生成・変換の依存と libclang を、既定の Python へグローバル導入します。
+# pymdown-extensions と watchdog は推移的依存として導入します。
+# libclang は Clang Python Bindings (clang.cindex) と同梱の libclang.so を導入します。
+# pip は独自の certifi を同梱するため、OS 更新とは別に対策版へ更新する。
+# 更新済み OS ストアの curl と公開 SHA256 で bootstrap する。
+# ensurepip の参照先にも配置し、新規 venv が古い pip を導入することを防ぐ。
+RUN PYTHON_WHEEL_DIR="$(python -c 'import sysconfig; print(sysconfig.get_config_var("WHEEL_PKG_DIR"))')" && \
     case "${PYTHON_WHEEL_DIR}" in /usr/share/python3.12-wheels|/usr/share/python3-wheels) ;; *) exit 1 ;; esac && \
     mkdir -p "${PYTHON_WHEEL_DIR}" && \
     curl -fL 'https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl' \
@@ -324,122 +435,39 @@ RUN --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,reado
     python -B /usr/local/libexec/ca_distrust.py && \
     python -B /usr/local/libexec/verify-ca-trust.py && \
     python -B /tmp/compact-image.py base && \
-    # ビルド時に有効化したリポジトリを既定で無効化
-    if [ "${OL_VERSION}" = "8" ]; then \
-        dnf config-manager --disable ol8_codeready_builder 2>/dev/null || true; \
-        dnf config-manager --disable ol8_developer_EPEL 2>/dev/null || true; \
-        dnf config-manager --disable ol8_developer_EPEL_modular 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
-    elif [ "${OL_VERSION}" = "9" ]; then \
-        dnf config-manager --disable ol9_codeready_builder 2>/dev/null || true; \
-        dnf config-manager --disable ol9_developer_EPEL 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
-    else \
-        dnf config-manager --disable ol10_codeready_builder 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free 2>/dev/null || true; \
-        dnf config-manager --disable rpmfusion-free-updates 2>/dev/null || true; \
-    fi && \
-    dnf clean all && \
-    rm -f /var/log/dnf* /var/log/hawkey.log && \
-    rm -rf /var/cache/dnf /root/.cache/pip /root/.npm
-
-# ロケールを設定
-ENV LANG=ja_JP.UTF-8
-
-# 追加フォント
-RUN --mount=type=bind,source=fonts,target=/tmp/fonts,readonly \
-    if [ -n "$(ls -A /tmp/fonts 2>/dev/null)" ]; then \
-        echo "Installing fonts..."; \
-        cp /tmp/fonts/* /usr/share/fonts/ && \
-        chown root:root /usr/share/fonts/* && \
-        chmod 0644 /usr/share/fonts/* && \
-        fc-cache -fv > /dev/null 2>&1; \
-    fi
+    rm -rf /root/.cache/pip
 
 # 追加パッケージのインストール
+# 更新時に他ツールを再インストールしないよう、ツールごとに RUN を分ける。
+
+# man-pages-ja
+# COPY によりインストーラー変更時にビルドキャッシュを無効化する。
+COPY packages/man-pages-ja-auto-installer.sh /tmp/man-pages-ja-auto-installer.sh
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
-    --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,readonly \
-    --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
-    dnf_retry() { bash /tmp/dnf-retry.sh "$@"; } && \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     cd /tmp && \
-    DOWNLOAD_MAX_ATTEMPTS=4 && \
-    download_with_retry() { \
-        level="$1"; \
-        name="$2"; \
-        dest="$3"; \
-        shift 3; \
-        attempt=1; \
-        while [ "${attempt}" -le "${DOWNLOAD_MAX_ATTEMPTS}" ]; do \
-            for url in "$@"; do \
-                echo "=== download (${level}) attempt ${attempt}/${DOWNLOAD_MAX_ATTEMPTS}: ${name} ==="; \
-                echo "url: ${url}"; \
-                if curl --fail --location --show-error --connect-timeout 30 --max-time 600 -o "${dest}" "${url}"; then \
-                    return 0; \
-                fi; \
-                status="$(curl --location --silent --output /dev/null --write-out '%{http_code}' "${url}" || echo curl_failed)"; \
-                echo "${level}: failed to download ${name} from ${url} (http_status=${status})" >&2; \
-            done; \
-            if [ "${attempt}" -lt "${DOWNLOAD_MAX_ATTEMPTS}" ]; then \
-                sleep_sec=$((attempt * 20)); \
-                echo "${level}: retrying ${name} in ${sleep_sec}s..." >&2; \
-                sleep "${sleep_sec}"; \
-            fi; \
-            attempt=$((attempt + 1)); \
-        done; \
-        return 1; \
-    } && \
-    download_required() { \
-        name="$1"; \
-        dest="$2"; \
-        url="$3"; \
-        cache="$4"; \
-        shift 4; \
-        if [ -f "/tmp/packages/${cache}" ]; then \
-            echo "=== using cached package: ${name} (/tmp/packages/${cache}) ==="; \
-            cp "/tmp/packages/${cache}" "${dest}"; \
-        else \
-            if ! download_with_retry "ERROR" "${name}" "${dest}" "${url}" "$@"; then \
-                echo "ERROR: failed to download ${name}" >&2; \
-                echo "ERROR: source_urls=${url} $*" >&2; \
-                return 1; \
-            fi; \
-        fi; \
-    } && \
-    download_optional() { \
-        name="$1"; \
-        dest="$2"; \
-        url="$3"; \
-        cache="$4"; \
-        shift 4; \
-        if [ -f "/tmp/packages/${cache}" ]; then \
-            echo "=== using cached package: ${name} (/tmp/packages/${cache}) ==="; \
-            cp "/tmp/packages/${cache}" "${dest}"; \
-        else \
-            if ! download_with_retry "Warning" "${name}" "${dest}" "${url}" "$@"; then \
-                echo "Warning: failed to download ${name}" >&2; \
-                echo "Warning: source_urls=${url} $*" >&2; \
-                rm -f "${dest}"; \
-                return 0; \
-            fi; \
-        fi; \
-    } && \
-    # man-pages-ja
     download_required "man-pages-ja" "/tmp/man-pages-ja-20260115.tar.gz" "https://github.com/linux-jm/manual/releases/download/v20260115/man-pages-ja-20260115.tar.gz" "man-pages-ja-20260115.tar.gz" && \
     tar xzf man-pages-ja-20260115.tar.gz && \
     cd man-pages-ja-20260115 && \
-    if [ -f /tmp/packages/man-pages-ja-auto-installer.sh ]; then \
-        sh /tmp/packages/man-pages-ja-auto-installer.sh; \
-    fi && \
-    cd /tmp && rm -rf man-pages-ja-20260115 && \
-    # doxybook2 (バージョン依存バイナリ)
+    sh /tmp/man-pages-ja-auto-installer.sh && \
+    cd /tmp && rm -rf man-pages-ja-20260115 man-pages-ja-20260115.tar.gz man-pages-ja-auto-installer.sh
+
+# doxybook2 (バージョン依存バイナリ)
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     DOXYBOOK2_URL="https://github.com/Hondarer/doxybook2-bin/raw/main/bin/linux-el${OL_VERSION}-x64/doxybook2" && \
     download_required "doxybook2 for el${OL_VERSION}" "/tmp/doxybook2" "${DOXYBOOK2_URL}" "doxybook2-linux-el${OL_VERSION}-x64" && \
     chmod +x /tmp/doxybook2 && \
     cp /tmp/doxybook2 /usr/local/bin/ && \
-    rm -f /tmp/doxybook2 && \
-    # pandoc
+    rm -f /tmp/doxybook2
+
+# pandoc、pandoc-crossref (pandoc-crossref は対応する pandoc のバージョンが決まっているため同じ RUN で導入)
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
+    cd /tmp && \
     download_required "pandoc" "/tmp/pandoc-3.11-linux-amd64.tar.gz" "https://github.com/jgm/pandoc/releases/download/3.11/pandoc-3.11-linux-amd64.tar.gz" "pandoc-3.11-linux-amd64.tar.gz" && \
     tar xfz pandoc-3.11-linux-amd64.tar.gz && \
     BASE="pandoc-3.11" && \
@@ -459,7 +487,12 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     install -m 0755 "pandoc-crossref" /usr/local/bin/pandoc-crossref && \
     install -m 0644 "pandoc-crossref.1.gz" /usr/local/share/man/man1/pandoc-crossref.1.gz && \
     rm -f pandoc-crossref pandoc-crossref.1.gz && \
-    # plantuml
+    rm -f /tmp/pandoc-3.11-linux-amd64.tar.gz /tmp/pandoc-crossref-0.3.25a-Linux-X64.tar.xz
+
+# plantuml
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     cd /tmp && \
     download_required "plantuml" "/tmp/plantuml-1.2026.8.jar" "https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar" "plantuml-1.2026.8.jar" && \
     chown root:root plantuml-1.2026.8.jar && \
@@ -473,7 +506,12 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     echo '#!/bin/bash' > /etc/profile.d/plantuml.sh && \
     echo 'export PLANTUML_HOME=/usr/local/bin' >> /etc/profile.d/plantuml.sh && \
     chmod 0644 /etc/profile.d/plantuml.sh && \
-    # inkscape
+    rm -f /tmp/plantuml-1.2026.8.jar
+
+# inkscape
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     cd /tmp && \
     INKSCAPE_VERSION="1.4.4" && \
     INKSCAPE_APPIMAGE="Inkscape-${INKSCAPE_VERSION}.AppImage" && \
@@ -493,7 +531,13 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     echo 'export _INKSCAPE_GC' >> /usr/local/bin/inkscape && \
     echo 'exec /opt/inkscape/AppRun "$@"' >> /usr/local/bin/inkscape && \
     chmod 0755 /usr/local/bin/inkscape && \
-    # UDEVGothic font
+    rm -f "/tmp/${INKSCAPE_APPIMAGE}" && \
+    python -B /tmp/compact-image.py packages
+
+# UDEVGothic font
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     cd /tmp && \
     download_required "UDEVGothic" "/tmp/UDEVGothic_HSRF_EM_v2.2.0.1.zip" "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.1/UDEVGothic_HSRF_EM_v2.2.0.1.zip" "UDEVGothic_HSRF_EM_v2.2.0.1.zip" && \
     unzip -q UDEVGothic_HSRF_EM_v2.2.0.1.zip && \
@@ -506,11 +550,19 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     chmod 0644 /usr/share/fonts/udev-gothic/*.ttf && \
     fc-cache -fv > /dev/null 2>&1 && \
     rm -rf UDEVGothic_HSRF_EM_v2.2.0.1 && \
-    # cloc
-    cd /tmp && \
+    rm -f /tmp/UDEVGothic_HSRF_EM_v2.2.0.1.zip
+
+# cloc
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     download_required "cloc" "/usr/local/bin/cloc" "https://github.com/AlDanial/cloc/releases/download/v2.10/cloc-2.10.pl" "cloc-2.10.pl" && \
-    chmod +x /usr/local/bin/cloc && \
-    # editorconfig-checker
+    chmod +x /usr/local/bin/cloc
+
+# editorconfig-checker
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     EC_VER="3.7.0" && \
     EC_TARBALL_CACHE="ec-linux-amd64-v${EC_VER}.tar.gz" && \
     EC_TARBALL_DL="ec-linux-amd64.tar.gz" && \
@@ -519,7 +571,12 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     tar xzf "${EC_TARBALL_DL}" && \
     install -m 0755 ./bin/ec-linux-amd64 /usr/local/bin/editorconfig-checker && \
     rm -rf /tmp/bin && \
-    # ripgrep (rg) - 公式 musl 静的バイナリ (OL8/9/10 共通、必要ファイルのみ配置して容量増を抑える)
+    rm -f "/tmp/${EC_TARBALL_DL}"
+
+# ripgrep (rg) - 公式 musl 静的バイナリ (OL8/9/10 共通、必要ファイルのみ配置して容量増を抑える)
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     RG_VER="16.0.0" && \
     RG_SHA256="54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0" && \
     RG_DIR="ripgrep-${RG_VER}-x86_64-unknown-linux-musl" && \
@@ -534,59 +591,15 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     install -m 0644 "${RG_DIR}/doc/rg.1.gz" /usr/local/share/man/man1/rg.1.gz && \
     install -D -m 0644 "${RG_DIR}/complete/rg.bash" /usr/local/share/bash-completion/completions/rg && \
     rm -rf "${RG_DIR}" "/tmp/${RG_TARBALL}" && \
-    /usr/local/bin/rg --version | grep -Eq "^ripgrep ${RG_VER}( |$)" && \
-    # OL8 標準の flex 2.6.1 では Doxygen の scanner を生成できないことがあるため、ビルド時だけ 2.6.3 を使用する。
-    DOXYGEN_FLEX_ARG="" && \
-    if [ "${OL_VERSION}" = "8" ]; then \
-        cd /tmp && \
-        download_required "flex" "/tmp/flex-2.6.3.tar.gz" "https://github.com/westes/flex/releases/download/v2.6.3/flex-2.6.3.tar.gz" "flex-2.6.3.tar.gz" && \
-        tar xfz flex-2.6.3.tar.gz && \
-        cd flex-2.6.3 && \
-        ./configure --prefix=/tmp/flex-2.6.3-install && \
-        make -j"$(nproc)" && \
-        make install && \
-        DOXYGEN_FLEX_ARG="-DFLEX_EXECUTABLE=/tmp/flex-2.6.3-install/bin/flex"; \
-    fi && \
-    # doxygen
-    # 1.18.0 は C 関数を自己参照と誤判定する回帰があるため使用しない (doxygen/doxygen#12385)。
-    # 1.19.0 以降がリリースされるまで 1.17.0 に固定する。
-    cd /tmp && \
-    download_required "doxygen" "/tmp/doxygen-1.17.0.src.tar.gz" "https://doxygen.nl/files/doxygen-1.17.0.src.tar.gz" "doxygen-1.17.0.src.tar.gz" "https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.src.tar.gz" && \
-    tar xfz doxygen-1.17.0.src.tar.gz && \
-    cd doxygen-1.17.0 && \
-    mkdir build && \
-    cd build && \
-    cmake -G "Unix Makefiles" \
-        -D CMAKE_BUILD_TYPE=Release \
-        -D CMAKE_INSTALL_PREFIX=/usr/local \
-        -D build_wizard=OFF \
-        ${DOXYGEN_FLEX_ARG} \
-        -W no-dev .. && \
-    # flex/m4 による scanner 生成の既知の不安定性を避けるため、Doxygen は直列ビルドする。
-    make -j1 && \
-    make install && \
-    cd /tmp && \
-    rm -rf doxygen-1.17.0 flex-2.6.3 flex-2.6.3-install && \
-    # clang-format (LLVM 23.1.1 ソースビルド)
-    LLVM_VER="23.1.1" && \
-    LLVM_TARBALL="llvm-project-${LLVM_VER}.src.tar.xz" && \
-    cd /tmp && \
-    download_required "llvm-project" "/tmp/${LLVM_TARBALL}" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/${LLVM_TARBALL}" "${LLVM_TARBALL}" && \
-    tar xfJ "${LLVM_TARBALL}" && \
-    cd "llvm-project-${LLVM_VER}.src" && \
-    cmake -S llvm -B build -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DLLVM_ENABLE_PROJECTS="clang" \
-        -DLLVM_TARGETS_TO_BUILD="X86" \
-        -DLLVM_INCLUDE_TESTS=OFF \
-        -DLLVM_INCLUDE_EXAMPLES=OFF \
-        -DLLVM_INCLUDE_BENCHMARKS=OFF \
-        -DLLVM_ENABLE_TERMINFO=OFF && \
-    cmake --build build --target clang-format -j"$(nproc)" && \
-    install -m 0755 build/bin/clang-format /usr/local/bin/ && \
-    install -m 0755 clang/tools/clang-format/git-clang-format /usr/local/bin/ && \
-    cd /tmp && rm -rf "llvm-project-${LLVM_VER}.src" && \
-    # gh (GitHub CLI)
+    /usr/local/bin/rg --version | grep -Eq "^ripgrep ${RG_VER}( |$)"
+
+# gh (GitHub CLI)、glab (GitLab CLI)、pwsh (PowerShell)
+# dnf のメタデータ取得を 1 回にまとめるため、RPM は同じ RUN で導入する。
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
+    dnf_retry() { bash /tmp/dnf-retry.sh "$@"; } && \
     cd /tmp && \
     GH_VER="2.103.2" && \
     GH_RPM="gh_${GH_VER}_linux_amd64.rpm" && \
@@ -607,7 +620,29 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     rm -f "/tmp/${PWSH_RPM}" && \
     test -x /usr/bin/pwsh && \
     pwsh --version && \
-    # Chrome for Testing (Marp CLI / Puppeteer)
+    python -B /tmp/compact-image.py packages && \
+    dnf clean all && \
+    rm -f /var/log/dnf* /var/log/hawkey.log && \
+    rm -rf /var/cache/dnf
+
+# Go 1.27.4 (OL8/9/10 共通の公式バイナリ、テスト類を除去、GOTOOLCHAIN=local)
+# Git のソースビルドを再利用できるよう、Git より後のレイヤーに置く。
+COPY install-go.sh /tmp/install-go.sh
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    bash /tmp/install-go.sh && \
+    rm -f /tmp/install-go.sh
+
+# mandb
+# man ページを導入するすべての RUN より後に置く (これ以降の Chrome for Testing は man ページを持たない)。
+RUN echo "Processing manual pages with mandb..."; \
+    mandb > /dev/null 2>&1
+
+# Chrome for Testing (Marp CLI / Puppeteer)
+# ARG は宣言より下の RUN すべてのキャッシュキーに含まれるため、使用する RUN の直前で宣言する。
+ARG CHROME_FOR_TESTING_VERSION=153.0.8010.36
+RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
+    --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
+    . /tmp/download-lib.sh && \
     CHROME_ARCHIVE="chrome-linux64-${CHROME_FOR_TESTING_VERSION}.zip" && \
     CHROME_INSTALL_DIR="/opt/chrome-for-testing/${CHROME_FOR_TESTING_VERSION}" && \
     download_required "Chrome for Testing ${CHROME_FOR_TESTING_VERSION}" "/tmp/${CHROME_ARCHIVE}" "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_FOR_TESTING_VERSION}/linux64/chrome-linux64.zip" "${CHROME_ARCHIVE}" && \
@@ -619,14 +654,7 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     test -x /usr/local/bin/chrome && \
     /usr/local/bin/chrome --version && \
     rm -f "/tmp/${CHROME_ARCHIVE}" && \
-    # 検証済みの言語リソースと、ソースを保持する Python キャッシュを整理
-    python -B /tmp/compact-image.py packages && \
-    # clean up
-    dnf clean all && \
-    rm -f /var/log/dnf* /var/log/hawkey.log && \
-    rm -rf /var/cache/dnf /root/.cache/pip /root/.npm && \
-    rm -f /tmp/*.tar.* /tmp/*.jar /tmp/*.zip /tmp/Inkscape-*.AppImage && \
-    rm -rf /tmp/squashfs-root
+    python -B /tmp/compact-image.py packages
 
 # Chrome for Testing を Marp CLI と Puppeteer の既定ブラウザに設定
 ENV CHROME_PATH="/usr/local/bin/chrome" \
@@ -650,31 +678,20 @@ RUN printf '%s\n' \
         > /etc/profile.d/chrome-for-testing.sh && \
     chmod 0644 /etc/profile.d/chrome-for-testing.sh
 
-# Git 2.56.0 (OL8/9/10 共通のソースビルド、補完・man ページを含む)
-# COPY によりインストーラー変更時にビルドキャッシュを無効化する。
-COPY install-git.sh /tmp/install-git.sh
-RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
-    --mount=type=bind,source=compact-image.py,target=/tmp/compact-image.py,readonly \
-    bash /tmp/install-git.sh "${OL_VERSION}" && \
-    python -B /tmp/compact-image.py git && \
-    rm -f /tmp/install-git.sh
-
-# Go 1.27.4 (OL8/9/10 共通の公式バイナリ、テスト類を除去、GOTOOLCHAIN=local)
-# Git のソースビルドを再利用できるよう、Git より後のレイヤーに置く。
-COPY install-go.sh /tmp/install-go.sh
-RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
-    bash /tmp/install-go.sh && \
-    rm -f /tmp/install-go.sh
-
-# mandb
-RUN echo "Processing manual pages with mandb..."; \
-    mandb > /dev/null 2>&1
+# 追加フォント
+# fonts/ の変更でキャッシュを無効化するため、bind mount ではなく COPY を使う。
+# 利用者ごとに内容が異なるため、ツール類より後に置く。
+COPY --chmod=0644 fonts/ /usr/share/fonts/
+# --chmod はサブディレクトリにも適用されるため、ディレクトリの実行権限を戻す。
+RUN find /usr/share/fonts -type d -exec chmod 0755 {} + && \
+    fc-cache -f > /dev/null 2>&1
 
 # SSH ホストキーの配置または生成
 # keys/ に ssh_host_*_key* が存在する場合は /etc/ssh へコピーし、所有者と権限を設定します。
 # 存在しない場合は SSH ホストキーを新規生成します。
 # ホストキーの再生成後に接続する場合は、ssh-keygen -R "[127.0.0.1]:40822" を実行して過去のホストキーキャッシュを破棄してください。
-ADD keys /tmp/keys/
+# keys/ の変更でキャッシュを無効化するため、bind mount ではなく COPY を使う。
+COPY keys /tmp/keys/
 RUN if [ -n "$(ls -A /tmp/keys/ssh_host_*_key* 2>/dev/null)" ]; then \
         echo "Using existing SSH host keys"; \
         cp /tmp/keys/ssh_host_*_key* /etc/ssh/ && \
@@ -684,41 +701,37 @@ RUN if [ -n "$(ls -A /tmp/keys/ssh_host_*_key* 2>/dev/null)" ]; then \
     else \
         echo "Generating new SSH host keys"; \
         ssh-keygen -A; \
-    fi
-
-# clean /tmp
-RUN rm -rf /tmp/*
+    fi && \
+    rm -rf /tmp/*
 
 # wheel グループの sudo 設定
 RUN echo "%wheel ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/wheel && \
     chmod 0440 /etc/sudoers.d/wheel && \
     visudo -c
 
-# container-release の配置
-ADD container-release /etc
-
-# ドキュメントの配置 (ビルド時に src/ に提供される)
-RUN mkdir -p /usr/share/doc/oracle-linux-dev-container
-ADD README.md /usr/share/doc/oracle-linux-dev-container/README.md
-ADD LICENSE /usr/share/doc/oracle-linux-dev-container/LICENSE
-ADD NOTICE /usr/share/doc/oracle-linux-dev-container/NOTICE
-RUN chmod 0644 /usr/share/doc/oracle-linux-dev-container/README.md \
-               /usr/share/doc/oracle-linux-dev-container/LICENSE \
-               /usr/share/doc/oracle-linux-dev-container/NOTICE
+# 利用者による DNF 操作時に明示的な -y 指定を必須化します。
+RUN dnf config-manager --save --setopt=assumeyes=False
 
 # 作業用ディレクトリの作成
 WORKDIR /workspace
 
 # エントリーポイント用スクリプトの配置
-ADD entrypoint.sh /usr/local/bin
-ADD devcontainer-entrypoint.sh /usr/local/bin
-RUN chown root:root /usr/local/bin/entrypoint.sh && \
-    chmod 0755 /usr/local/bin/entrypoint.sh && \
-    chown root:root /usr/local/bin/devcontainer-entrypoint.sh && \
-    chmod 0755 /usr/local/bin/devcontainer-entrypoint.sh
+COPY --chmod=0755 entrypoint.sh devcontainer-entrypoint.sh /usr/local/bin/
 
-# 利用者による DNF 操作時に明示的な -y 指定を必須化します。
-RUN dnf config-manager --save --setopt=assumeyes=False
+# ドキュメントの配置 (ビルド時に src/ に提供される)
+# README などの更新で他のレイヤーを再ビルドしないよう、末尾に置く。
+COPY --chmod=0644 README.md LICENSE NOTICE /usr/share/doc/oracle-linux-dev-container/
+
+# container-release の配置
+# ビルドのたびに内容が変わるため、ファイルを扱う命令の中で最後に置く。
+COPY --chmod=0644 container-release /etc/container-release
+
+# メタデータラベル
+LABEL org.opencontainers.image.title="Oracle Linux ${OL_VERSION} Development Container"
+LABEL org.opencontainers.image.description="Oracle Linux ${OL_VERSION} based development container with Node.js, Java, .NET, Python, Doxygen, PlantUML, Inkscape, and other development tools"
+LABEL org.opencontainers.image.licenses="GPL-2.0 AND GPL-3.0-or-later AND Apache-2.0 AND LGPL-2.1-or-later AND MIT AND BSD-3-Clause AND PSF-2.0 AND OFL-1.1 AND LicenseRef-Google-Chrome"
+LABEL org.opencontainers.image.vendor="hondarer"
+LABEL org.opencontainers.image.base.name="oraclelinux:${OL_VERSION}"
 
 # エントリーポイントの設定
 ENTRYPOINT ["/bin/sh", "-c", "/usr/local/bin/entrypoint.sh 2>&1 | tee /var/log/entrypoint.log"]

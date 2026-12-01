@@ -133,6 +133,9 @@ ssh-keygen -R "[127.0.0.1]:40822"
 - Go: `src/install-go.sh` で公式バイナリを `/usr/local/go` に導入し、`go`・`gofmt` を `/usr/local/bin` にリンクします。`$GOROOT/go.env` の `GOTOOLCHAIN` を `local` に変更し、別ツールチェーンの自動ダウンロードを止めます (環境変数と `go env -w` で上書き可能)。WSL rootfs の 2 GiB 上限に備え、Go 自身の `*_test.go`、`testdata`、`test/` を除去します。Git の再ビルドを避けるため、Dockerfile では Git より後のレイヤーに置きます。
 - Go 更新時はインストーラーのバージョン・SHA256、GitHub Actions の事前ダウンロード設定、`tests/verify-go.sh` の期待バージョン、Dockerfile のコメント、関連ドキュメント・ライセンス通知を揃えて更新し、3 OS の一時コンテナ内で `bash tests/verify-go.sh` を root として実行します。
 - Doxygen: 公式ソースから 1.17.0 をビルドします (下記 admonition を参照)。更新時は Dockerfile、GitHub Actions の事前ダウンロード設定とバージョン検証、README、THIRD_PARTY_LICENSES.md、`src/NOTICE` を揃えて更新します。
+- レイヤー構成: Dockerfile は、ビルドに時間がかかり変更の少ないもの (dnf、clang-format、Doxygen、Git) を上に、更新頻度が高く短時間で済むもの (npm、pip、個別ツール) を下に置き、ツールごとに RUN を分けます。あるレイヤーを変更すると、それより下だけが再ビルドされます。ツールの追加・更新は該当する RUN だけを編集し、一時ファイルの削除と `compact-image.py` の実行は、ファイルを作成した RUN と同じ RUN で行います。`ARG` は宣言より下のすべての RUN のキャッシュキーに含まれるため、使う RUN の直前で宣言します。ビルドごとに変わる `container-release` と、更新の多い README・ラベルは末尾に置きます。
+- 外部パッケージの取得: 各 RUN は `src/download-lib.sh` を bind mount して source し、`download_required` で `src/packages/` の事前ダウンロード分、なければ URL から取得します。
+- bind mount とキャッシュ: bind mount したファイルの変更は、podman 4.9 ではキャッシュを無効化しません。そのため、イメージの内容を左右するファイル (`compact-image.py`、`install-git.sh`、`install-go.sh`、`packages/man-pages-ja-auto-installer.sh`、`fonts/`、`keys/`) は `COPY` で配置し、変更時に該当レイヤー以降を再ビルドします。`compact-image.py` はすべてのレイヤーで使うため、変更すると全体が再ビルドされます。bind mount は、取得の補助だけを行う `dnf-retry.sh`・`download-lib.sh` と、URL から取得するものと同じファイルを置く `src/packages/` の事前ダウンロードに限ります。これらの変更では再ビルドは起きません。
 - dnf のリトライ: ネットワークを使う dnf 操作は、`src/dnf-retry.sh` を bind mount した `dnf_retry` 関数経由で実行します。ミラー同期ずれ (古い `repomd.xml` の参照先が 404) などの一時的な失敗に備え、失敗時は `dnf clean metadata` 後に間隔を空けて最大 4 回試行します。パッケージ名の誤りなどの恒久的な失敗も、失敗確定まで約 3 分余計にかかります。
 - 日本語マニュアルページ: `man-pages-ja-auto-installer.sh` で自動インストール
 - フォント: `src/fonts/` からシステムフォントとして自動配置
