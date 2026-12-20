@@ -19,7 +19,12 @@ setup() {
     NPROC="$1"
     MEM_TOTAL_KIB="$(awk -v g="$2" -v u="${GIB}" 'BEGIN { printf "%d", g * u }')"
     unset WRITER ARGS
+    NOW_S=1000 # 起動からの秒数 (/proc/uptime)。run のたびに 60 秒 (タイマーの間隔) 進める
 }
+# 時刻を進める。引数: 秒数
+advance() { NOW_S=$((NOW_S + $1)); }
+# 静かな状態が 20 分 (IDLE_QUIET_MINUTES の既定) 続くように 2 回実行する。引数: ページ キャッシュ (GiB)、load5
+quiet_20min() { run "$1" "$2"; advance $((1200 - 60)); run "$1" "$2"; }
 CASE_NO=0
 
 # 1 回実行する。引数: ページ キャッシュ (GiB)、load5
@@ -34,6 +39,8 @@ run() {
         "$((3 * GIB * 1024))" "$(((cache_kib + GIB) * 1024))" "$((GIB * 1024))" \
         "$(((cache_kib - half) * 1024))" "$((half * 1024))" > "${ROOT}/sys/fs/cgroup/memory.stat"
     echo "$2 $2 $2 1/100 1" > "${ROOT}/proc/loadavg"
+    echo "${NOW_S}.42 99999.00" > "${ROOT}/proc/uptime"
+    NOW_S=$((NOW_S + 60))
     if [ -e "${ROOT}/sys/fs/cgroup/memory.reclaim" ]; then : > "${ROOT}/sys/fs/cgroup/memory.reclaim"; fi
     set +e
     OUT="$(WSL_CACHE_RECLAIM_ROOT="${ROOT}" WSL_CACHE_RECLAIM_NPROC="${NPROC}" \
@@ -79,28 +86,64 @@ for combo in "4 4" "8 8" "16 16" "72 62.7"; do
     expect "${n} cores ${mem} GiB: load5 1.0 is busy" 0 "${normal}"
     run "${over}" 0
     expect "${n} cores ${mem} GiB: first quiet check is not idle yet" 0 "${normal}"
+    advance $((1140 - 60 - 1)) # 静かになってから 18 分 59 秒後
     run "${over}" 0
-    expect "${n} cores ${mem} GiB: second quiet check reclaims down to the floor" 0 "${idle}"
+    expect "${n} cores ${mem} GiB: quiet for less than 20 minutes is not idle" 0 "${normal}"
+    advance 1 # 静かになってから 20 分後
+    run "${over}" 0
+    expect "${n} cores ${mem} GiB: quiet for 20 minutes reclaims down to the floor" 0 "${idle}"
     run "${over}" 0
     expect "${n} cores ${mem} GiB: strong reclaim is not repeated while quiet" 0 "${normal}"
     run "${over}" "${busy}"
-    run "${over}" 0
-    run "${over}" 0
+    quiet_20min "${over}" 0
     expect "${n} cores ${mem} GiB: strong reclaim again after busy" 0 "${idle}"
 done
 
+# 作業中を挟むと、静かな時間は数え直しになる
+setup 8 8
+run 4 0; advance 900; run 4 8; run 4 0; advance 360; run 4 0
+expect "busy in between restarts the quiet time" 0 "$(excess 4 25)"
+advance 840; run 4 0
+expect "quiet for 20 minutes after the restart reclaims down to the floor" 0 "$(excess 4 5)"
+# 確認の間隔によらず、時間で判定する (10 分おきなら 3 回目、10 秒おきでも 20 分後)
+setup 8 8
+run 4 0; advance 540; run 4 0
+expect "10-minute interval: 10 minutes quiet is not idle" 0 "$(excess 4 25)"
+advance 540; run 4 0
+expect "10-minute interval: 20 minutes quiet is idle" 0 "$(excess 4 5)"
+setup 8 8
+run 4 0
+for _ in $(seq 1 118); do advance -50; run 1 0; done # 10 秒おきに 118 回 (19 分 40 秒)
+advance -50; run 4 0
+expect "10-second interval: 19 minutes 50 seconds quiet is not idle" 0 "$(excess 4 25)"
+advance -50; run 4 0
+expect "10-second interval: 20 minutes quiet is idle" 0 "$(excess 4 5)"
+# /proc/uptime が読めない場合
+setup 8 8
+run 4 0
+rm "${ROOT}/proc/uptime"
+echo "4 4 4 1/100 1" > "${ROOT}/proc/loadavg"
+set +e
+OUT="$(WSL_CACHE_RECLAIM_ROOT="${ROOT}" WSL_CACHE_RECLAIM_NPROC=8 "${SCRIPT}" 2>&1)"; RC=$?
+set -e
+if [ "${RC}" = 1 ] && grep -q 'cannot read' <<< "${OUT}"; then
+    echo "ok: missing /proc/uptime fails"
+else
+    echo "NG: missing /proc/uptime: rc=${RC} ${OUT}" >&2; FAILURES=$((FAILURES + 1))
+fi
+
 # 閾値: 4 コアは 0.4、16 コア以上は 1.0 (CPU 数 x 0.1 と 1.0 の小さいほう)
 setup 4 8
-run 4 0.39; run 4 0.39
+quiet_20min 4 0.39
 expect "4 cores: load5 0.39 is quiet" 0 "$(excess 4 5)"
 setup 4 8
-run 4 0.4; run 4 0.4
+quiet_20min 4 0.4
 expect "4 cores: load5 0.4 is busy" 0 "$(excess 4 25)"
 setup 72 64
-run 20 0.99; run 20 0.99
+quiet_20min 20 0.99
 expect "72 cores: load5 0.99 is quiet" 0 "$(excess 20 5)"
 setup 72 64
-run 20 7.0; run 20 7.0
+quiet_20min 20 7.0
 expect "72 cores: load5 7.0 is busy" 0 "$(excess 20 25)"
 
 # --idle: 負荷によらず下限まで回収し、判定の状態を変えない
@@ -131,6 +174,7 @@ run 4 0
 ARGS=--idle
 run 4 0
 ARGS=
+advance $((1200 - 120))
 run 4 0
 expect "timer state is kept across --idle" 0 "$(excess 4 5)"
 unset ARGS
@@ -138,17 +182,19 @@ unset ARGS
 # 設定ファイル
 setup 8 8
 echo 'IDLE_CACHE_FLOOR_PERCENT=0' > "${ROOT}/etc/sysconfig/wsl-cache-reclaim"
-run 4 0; run 4 0; run 4 0
+quiet_20min 4 0; run 4 0
 expect "floor 0 disables strong reclaim" 0 "$(excess 4 25)"
 setup 8 8
-printf 'CACHE_LIMIT_PERCENT=50\nIDLE_CHECKS=1\n' > "${ROOT}/etc/sysconfig/wsl-cache-reclaim"
+printf 'CACHE_LIMIT_PERCENT=50\nIDLE_QUIET_MINUTES=1\n' > "${ROOT}/etc/sysconfig/wsl-cache-reclaim"
 run 5 5
 expect "custom limit" 0 "$(excess 5 50)"
 run 5 0
-expect "custom IDLE_CHECKS" 0 "$(excess 5 5)"
+expect "custom IDLE_QUIET_MINUTES: just quiet is not idle" 0 "$(excess 5 50)"
+run 5 0
+expect "custom IDLE_QUIET_MINUTES: 1 minute quiet is idle" 0 "$(excess 5 5)"
 for bad in CACHE_LIMIT_PERCENT=0 CACHE_LIMIT_PERCENT=101 CACHE_LIMIT_PERCENT=25% \
     IDLE_CACHE_FLOOR_PERCENT=25 IDLE_CACHE_FLOOR_PERCENT=-1 IDLE_LOAD_PER_CPU=0 \
-    IDLE_LOAD_PER_CPU=abc IDLE_LOAD_MAX=0 IDLE_CHECKS=0 IDLE_CHECKS=1.5; do
+    IDLE_LOAD_PER_CPU=abc IDLE_LOAD_MAX=0 IDLE_QUIET_MINUTES=0 IDLE_QUIET_MINUTES=1.5; do
     setup 8 8
     echo "${bad}" > "${ROOT}/etc/sysconfig/wsl-cache-reclaim"
     run 4 0

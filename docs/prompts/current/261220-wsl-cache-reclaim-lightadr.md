@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-20 21:04:05 JST
+最終更新日時: 2026-12-21 06:46:10 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53UCQpGbZaTRosxSUBr
 稼働 OS: Linux (WSL)
 上流文書: 261220-wsl-cache-reclaim-overview.md、261220-wsl-cache-reclaim-discussion.md (削除あり)
@@ -25,6 +25,7 @@
 | [LADR-007](#ladr-007-効果と安全性の確かめ方) | 効果と安全性の確かめ方 | 2026-12-20 | [Q-010](261220-wsl-cache-reclaim-discussion.md#q-010-効果と安全性の確かめ方)、[Q-019](261220-wsl-cache-reclaim-discussion.md#q-019-ci-の-wsl-派生イメージの検査の直し方)、[Q-020](261220-wsl-cache-reclaim-discussion.md#q-020-インポートした状態での通しの確認の方法)、[Q-021](261220-wsl-cache-reclaim-discussion.md#q-021-通しの確認の対象-os) |
 | [LADR-008](#ladr-008-手で強い解放を求める手段) | 手で強い解放を求める手段 | 2026-12-20 | [Q-023](261220-wsl-cache-reclaim-discussion.md#q-023-手で強い解放を求める手段) |
 | [LADR-009](#ladr-009-wsl-での-gettytty1-の停止) | WSL での getty@tty1 の停止 | 2026-12-20 | [Q-024](261220-wsl-cache-reclaim-discussion.md#q-024-gettytty1-の取り合いの直し方)、[Q-025](261220-wsl-cache-reclaim-discussion.md#q-025-既存のディストリビューションへの案内)、[Q-026](261220-wsl-cache-reclaim-discussion.md#q-026-getty-の対処の確かめ方) |
+| [LADR-010](#ladr-010-重いビルド中の追従) | 重いビルド中の追従 | 2026-12-21 | [Q-027](261220-wsl-cache-reclaim-discussion.md#q-027-重いビルド中の追従)、[Q-028](261220-wsl-cache-reclaim-discussion.md#q-028-ジャーナルへの記録の量)、[Q-029](261220-wsl-cache-reclaim-discussion.md#q-029-追従の変更の確かめ方) |
 
 ## LADR-001 環境の大きさに依存しない既定値
 
@@ -268,3 +269,34 @@ CI では、既存の「Test WSL derivative image」の内側に `set -euo pipef
 | 2026-12-20 21:03 | [Q-024](261220-wsl-cache-reclaim-discussion.md#q-024-gettytty1-の取り合いの直し方) | A: getty@tty1.service を無効化し、mask する | なし | 新規に決定 |
 | 2026-12-20 21:03 | [Q-025](261220-wsl-cache-reclaim-discussion.md#q-025-既存のディストリビューションへの案内) | A: README のトラブルシューティングに、症状と手順を書く | なし | 新規に決定 |
 | 2026-12-20 21:03 | [Q-026](261220-wsl-cache-reclaim-discussion.md#q-026-getty-の対処の確かめ方) | A: CI でファイルの状態を確かめ、3 OS で通しの確認を再び行う | なし | 新規に決定 |
+
+## LADR-010 重いビルド中の追従
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-21
+
+### 背景と課題
+
+実測で、重いビルドの間はキャッシュが毎分 15 GiB 前後で戻り、10 分おきの確認では上限を保てないことが分かりました (BL-005)。間隔、一段落の判定、記録の量、確かめ方を決め直す必要がありました。この決定は、[LADR-003](#ladr-003-平常時の弱い解放) の間隔 (10 分) と、[LADR-004](#ladr-004-一段落したときの強い解放) の判定 (静かな確認が 2 回続く) を置き換えます。
+
+### 得られた事実
+
+- 2026-12-20 22:35 (重いビルドの最中): 回収の直前のキャッシュは 44.35 GiB でした。回収の 20 秒後には再び上限 (15.68 GiB) を超え、74 秒後には 35 GiB に戻りました。
+- 2026-12-21 02:01 (アイドル時): 回収した 11.70 GiB のうち 11.03 GiB が、45 秒以内に Windows へ戻りました。
+- 1 回の実行は、回収しない回が 0.03〜0.15 秒、回収する回が 0.6〜2.2 秒でした。
+- ユーザーが、このセッションの対話で [Q-027](261220-wsl-cache-reclaim-discussion.md#q-027-重いビルド中の追従)、[Q-028](261220-wsl-cache-reclaim-discussion.md#q-028-ジャーナルへの記録の量)、[Q-029](261220-wsl-cache-reclaim-discussion.md#q-029-追従の変更の確かめ方) のすべてに A を選びました (補足なし)。
+
+### 決定
+
+- タイマーの間隔を 1 分にします (`OnBootSec=1min`、`OnUnitActiveSec=1min`、`AccuracySec=5s`)。ドロップインで、さらに短くすることもできます。
+- 一段落の判定は、静かな状態が `IDLE_QUIET_MINUTES` (既定 20 分) 続いたことで行います。`IDLE_CHECKS` は廃止します。
+- 記録は、今のまま、回収した回ごとに 1 行とします。
+- 確かめ方: 試験の更新、3 OS の一時コンテナ、GitHub 上の CI (PR #29)、3 OS のインポートでの確認 (タイマーが 1 分おきに動くことを含む)、開発中の WSL でのビルド中の実測 (この機械での一例) をすべて行います。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 06:46 | [Q-027](261220-wsl-cache-reclaim-discussion.md#q-027-重いビルド中の追従) | A: 1 分おきのタイマー。一段落は、静かな状態が 20 分続くこと | なし | 新規に決定。LADR-003 の間隔と LADR-004 の判定を置き換え |
+| 2026-12-21 06:46 | [Q-028](261220-wsl-cache-reclaim-discussion.md#q-028-ジャーナルへの記録の量) | A: 回収した回ごとに 1 行 | なし | 新規に決定 |
+| 2026-12-21 06:46 | [Q-029](261220-wsl-cache-reclaim-discussion.md#q-029-追従の変更の確かめ方) | A: すべての確かめ方を行う | なし | 新規に決定 |

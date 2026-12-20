@@ -1,6 +1,6 @@
 # wsl-cache-reclaim の設定
 #
-# wsl-cache-reclaim.timer が定期的に (既定は 10 分おき) ページ キャッシュを回収し、
+# wsl-cache-reclaim.timer が定期的に (既定は 1 分おき) ページ キャッシュを回収し、
 # WSL の VM のメモリーを Windows へ返します。回収は memory.reclaim に swappiness=0 を
 # 付けて行うため、プログラムのメモリーはスワップへ追い出しません。
 # キャッシュの量の測定と回収は、このディストリビューションの cgroup ごとに行います。
@@ -27,6 +27,7 @@ IDLE_CACHE_FLOOR_PERCENT=5
 IDLE_LOAD_PER_CPU=0.1
 IDLE_LOAD_MAX=1.0
 
-# 静かな確認がこの回数 (1 以上の整数) 続いたら、一段落と判定します。
+# 静かな状態がこの時間 (分、1 以上の整数) 続いたら、一段落と判定します。
+# 途中で作業中の確認を挟むと、数え直しになります。
 # 強い解放の後は、作業中の確認を一度経るまで、次の強い解放をしません。
-IDLE_CHECKS=2
+IDLE_QUIET_MINUTES=20

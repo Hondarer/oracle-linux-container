@@ -2,7 +2,7 @@
 # wsl-cache-reclaim: WSL の VM のページ キャッシュを回収し、Windows へメモリーを返します。
 #
 # 使い方:
-#   wsl-cache-reclaim          タイマーからの実行 (wsl-cache-reclaim.timer、既定は 10 分おき)
+#   wsl-cache-reclaim          タイマーからの実行 (wsl-cache-reclaim.timer、既定は 1 分おき)
 #   wsl-cache-reclaim --idle   負荷によらず、すぐに下限まで回収 (手による強い解放)
 #   wsl-cache-reclaim --help   使い方を表示
 #
@@ -18,8 +18,10 @@
 #        shmem を含む file や Cached は使いません。
 #   2. 平常時は、キャッシュが MemTotal (VM のメモリー) の CACHE_LIMIT_PERCENT % を超えた分を回収します。
 #   3. load average の 5 分平均 (VM 全体) が min(CPU 数 x IDLE_LOAD_PER_CPU, IDLE_LOAD_MAX) 未満の
-#      確認が IDLE_CHECKS 回続いたら一段落と判定し、MemTotal の IDLE_CACHE_FLOOR_PERCENT % まで
-#      回収します (強い解放)。強い解放の後は、作業中 (閾値以上) の確認を一度経るまで繰り返しません。
+#      状態 (静かな状態) が、作業中を挟まずに IDLE_QUIET_MINUTES 分続いたら一段落と判定し、
+#      MemTotal の IDLE_CACHE_FLOOR_PERCENT % まで回収します (強い解放)。時間は /proc/uptime で
+#      測るため、タイマーの間隔を変えても判定の意味は変わらず、時計の合わせ直しの影響も受けません。
+#      強い解放の後は、作業中 (閾値以上) の確認を一度経るまで繰り返しません。
 #   4. 回収は memory.reclaim に "<バイト数> swappiness=0" を書いて行います。プログラムのメモリー
 #      (anon) はスワップへ追い出しません。drop_caches は使いません。超過が 64 MiB 未満なら見送ります。
 #      memory.reclaim がない、または swappiness= 引数を受け付けないカーネルでは、回収せずに
@@ -29,9 +31,12 @@
 # 回収の規則はタイマーからの実行と同じです。
 #
 # 設定は /etc/sysconfig/wsl-cache-reclaim で変更します。間隔はタイマーのドロップインで変更します。
+# 間隔が 1 分なのは、重いビルドの間はキャッシュが毎分 10 GiB 以上の速さで戻ることがあり、
+# 長い間隔では確認と確認の間に VM のメモリーが尽きるまで膨らむためです。
 #
 # 試験専用の環境変数 (設定ファイルには書きません):
-#   WSL_CACHE_RECLAIM_ROOT    読み書きするパス (/proc、/sys、/run、/etc) の前に付けるディレクトリ
+#   WSL_CACHE_RECLAIM_ROOT    読み書きするパス (/proc、/sys、/run、/etc) の前に付けるディレクトリ。
+#                             時刻 ($root/proc/uptime) もここから読むため、試験で差し替えられます
 #   WSL_CACHE_RECLAIM_NPROC   CPU 数
 #   WSL_CACHE_RECLAIM_WRITER  memory.reclaim への書き込みを代わりに行うコマンド。
 #                             第 1 引数に書き込む文字列、第 2 引数に書き込み先を受け取り、
@@ -62,6 +67,7 @@ root="${WSL_CACHE_RECLAIM_ROOT:-}"
 config="$root/etc/sysconfig/wsl-cache-reclaim"
 meminfo="$root/proc/meminfo"
 loadavg="$root/proc/loadavg"
+uptime="$root/proc/uptime"
 memory_stat="$root/sys/fs/cgroup/memory.stat"
 reclaim="$root/sys/fs/cgroup/memory.reclaim"
 state_dir="$root/run/wsl-cache-reclaim"
@@ -74,7 +80,7 @@ CACHE_LIMIT_PERCENT=25
 IDLE_CACHE_FLOOR_PERCENT=5
 IDLE_LOAD_PER_CPU=0.1
 IDLE_LOAD_MAX=1.0
-IDLE_CHECKS=2
+IDLE_QUIET_MINUTES=20
 
 if [ -r "$config" ]; then
     # shellcheck source=/dev/null
@@ -99,8 +105,8 @@ is_positive_decimal "$IDLE_LOAD_PER_CPU" ||
     fail "IDLE_LOAD_PER_CPU must be a decimal greater than 0: '$IDLE_LOAD_PER_CPU'"
 is_positive_decimal "$IDLE_LOAD_MAX" ||
     fail "IDLE_LOAD_MAX must be a decimal greater than 0: '$IDLE_LOAD_MAX'"
-is_uint "$IDLE_CHECKS" && [ "$IDLE_CHECKS" -ge 1 ] ||
-    fail "IDLE_CHECKS must be an integer of 1 or more: '$IDLE_CHECKS'"
+is_uint "$IDLE_QUIET_MINUTES" && [ "$IDLE_QUIET_MINUTES" -ge 1 ] ||
+    fail "IDLE_QUIET_MINUTES must be an integer of 1 or more: '$IDLE_QUIET_MINUTES'"
 
 if [ "$manual" = 1 ] && [ "$IDLE_CACHE_FLOOR_PERCENT" -eq 0 ]; then
     echo "wsl-cache-reclaim: IDLE_CACHE_FLOOR_PERCENT is 0 (strong reclaim is disabled); nothing reclaimed"
@@ -132,34 +138,39 @@ else
     nproc="${WSL_CACHE_RECLAIM_NPROC:-$(getconf _NPROCESSORS_ONLN)}"
     is_uint "$nproc" && [ "$nproc" -ge 1 ] || fail "invalid CPU count: '$nproc'"
     read -r _ load5 _ < "$loadavg" || fail "cannot read $loadavg"
+    # 起動からの秒数 (整数)
+    now=$(awk '{ printf "%d\n", $1; found = 1 } END { exit !found }' "$uptime") || fail "cannot read $uptime"
 
-    # 前回までの状態 (静かな確認の回数、強い解放済みか)
-    quiet_count=0
+    # 前回までの状態 (静かになった時刻 (起動からの秒数、なければ -)、強い解放済みか)
+    quiet_since=-
     idle_done=0
     if [ -r "$state" ]; then
-        read -r quiet_count idle_done < "$state" || true
-        is_uint "$quiet_count" || quiet_count=0
+        read -r quiet_since idle_done < "$state" || true
+        is_uint "$quiet_since" && [ "$quiet_since" -le "$now" ] || quiet_since=-
         [ "$idle_done" = 1 ] || idle_done=0
     fi
 
     threshold=$(awk -v n="$nproc" -v per="$IDLE_LOAD_PER_CPU" -v max="$IDLE_LOAD_MAX" \
         'BEGIN { t = n * per; if (t > max) t = max; printf "%.2f", t }')
+    quiet_seconds=0
     if awk -v l="$load5" -v t="$threshold" 'BEGIN { exit !(l < t) }'; then
-        quiet_count=$((quiet_count + 1))
+        [ "$quiet_since" != - ] || quiet_since=$now
+        quiet_seconds=$((now - quiet_since))
     else
-        quiet_count=0
+        quiet_since=-
         idle_done=0
     fi
 
     mode=normal
     target_percent=$CACHE_LIMIT_PERCENT
-    if [ "$quiet_count" -ge "$IDLE_CHECKS" ] && [ "$idle_done" = 0 ] && [ "$IDLE_CACHE_FLOOR_PERCENT" -gt 0 ]; then
+    if [ "$quiet_since" != - ] && [ "$quiet_seconds" -ge $((IDLE_QUIET_MINUTES * 60)) ] &&
+        [ "$idle_done" = 0 ] && [ "$IDLE_CACHE_FLOOR_PERCENT" -gt 0 ]; then
         mode=idle
         target_percent=$IDLE_CACHE_FLOOR_PERCENT
         idle_done=1
     fi
 
-    if ! { mkdir -p "$state_dir" && echo "$quiet_count $idle_done" > "$state"; }; then
+    if ! { mkdir -p "$state_dir" && echo "$quiet_since $idle_done" > "$state"; }; then
         fail "cannot write $state"
     fi
     load_info="load5=$load5 threshold=$threshold"

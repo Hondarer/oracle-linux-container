@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-20 21:04:33 JST
+最終更新日時: 2026-12-21 06:46:28 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53UCQpGbZaTRosxSUBr
 稼働 OS: Linux (WSL)
 上流文書: 261220-wsl-cache-reclaim-overview.md、261220-wsl-cache-reclaim-discussion.md、261220-wsl-cache-reclaim-lightadr.md (削除あり)
@@ -11,7 +11,7 @@
 
 # 261220 WSL ページ キャッシュ解放 最終仕様
 
-第 3 版。WSL 用 rootfs に、ページ キャッシュを定期的に回収する仕組みを組み込みます。目的は、Windows から見た WSL の使用メモリーを抑えることです。あわせて、同じ PC で複数のディストリビューションを使うと `getty@tty1.service` が tty1 を取り合う問題を直します (第 3 版で追加)。
+第 4 版。WSL 用 rootfs に、ページ キャッシュを定期的に回収する仕組みを組み込みます。目的は、Windows から見た WSL の使用メモリーを抑えることです。あわせて、同じ PC で複数のディストリビューションを使うと `getty@tty1.service` が tty1 を取り合う問題を直します (第 3 版で追加)。第 4 版では、重いビルドの間も上限を保てるよう、確認の間隔を 1 分にし、一段落の判定を時間で行うように改めます。
 
 ## 目的と範囲
 
@@ -75,13 +75,15 @@ RuntimeDirectoryPreserve=yes
 Description=Reclaim page cache of the WSL VM periodically
 
 [Timer]
-OnBootSec=10min
-OnUnitActiveSec=10min
-AccuracySec=1min
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target
 ```
+
+間隔は 1 分です (第 4 版で 10 分から変更)。実測 (この機械での一例) では、重いビルドの間、キャッシュは毎分 15 GiB 前後で戻ります。10 分おきでは、確認の直前に VM のメモリーが尽きるまで膨らみ (44 GiB を記録)、1 分おきでは約 31 GiB に抑えられる見込みです。回収しない回の実行は 0.03〜0.15 秒です。
 
 使う機能は、OL8 の systemd 239 でも使えるものに限ります。設定ファイルはサービスの `EnvironmentFile=` では読まず、スクリプトが自分で読みます。手で `sudo /usr/local/sbin/wsl-cache-reclaim` を実行したときも、同じ設定で動かすためです。
 
@@ -95,9 +97,11 @@ WantedBy=timers.target
 | `IDLE_CACHE_FLOOR_PERCENT` | 5 | 強い解放で回収する先の下限 (MemTotal に対する %)。0 で強い解放を止める | 0〜100 の整数で、0 または上限未満 |
 | `IDLE_LOAD_PER_CPU` | 0.1 | 静かとみなす閾値の、CPU 数あたりの値 | 0 より大きい小数 |
 | `IDLE_LOAD_MAX` | 1.0 | 静かとみなす閾値の最大値 | 0 より大きい小数 |
-| `IDLE_CHECKS` | 2 | 一段落と判定するまでに続く、静かな確認の回数 | 1 以上の整数 |
+| `IDLE_QUIET_MINUTES` | 20 | 一段落と判定するまでに、静かな状態が続く時間 (分) | 1 以上の整数 |
 
-確認の間隔は、タイマーのドロップインで変えます (`sudo systemctl edit wsl-cache-reclaim.timer` で `[Timer]` に `OnUnitActiveSec=` を空で 1 行書いてから、新しい値を書く)。
+`IDLE_CHECKS` (第 3 版までの、静かな確認の回数) は廃止します。設定ファイルはまだ公開していないため、互換のための読み替えは設けません。
+
+確認の間隔は、タイマーのドロップインで変えます。一段落の判定は時間で行うため、間隔を変えても判定の意味は変わりません (`sudo systemctl edit wsl-cache-reclaim.timer` で `[Timer]` に `OnUnitActiveSec=` を空で 1 行書いてから、新しい値を書く)。
 
 値が許す範囲から外れている場合は、理由を標準エラーに出力して終了コード 1 で終了し、何も回収しません。サービスは失敗の状態になり、`systemctl status` で分かります。
 
@@ -112,9 +116,9 @@ flowchart TD
     V -- "はい" --> R{"memory.reclaim があるか"}
     R -- "いいえ" --> N["理由を 1 行出力して終了"]
     R -- "はい" --> L{"load5 < 閾値か"}
-    L -- "いいえ (作業中)" --> B["静かな回数を 0、強い解放済みを解除"]
-    L -- "はい (静か)" --> Q["静かな回数を 1 増やす"]
-    Q --> I{"回数 ≥ IDLE_CHECKS かつ<br/>強い解放済みでない かつ<br/>下限 > 0 か"}
+    L -- "いいえ (作業中)" --> B["静かになった時刻を消す、強い解放済みを解除"]
+    L -- "はい (静か)" --> Q["静かになった時刻がなければ、今を記録"]
+    Q --> I{"静かな時間 ≥ IDLE_QUIET_MINUTES かつ<br/>強い解放済みでない かつ<br/>下限 > 0 か"}
     I -- "はい" --> F["目標 = 下限。強い解放済みにする"]
     I -- "いいえ" --> W["目標 = 上限"]
     B --> W
@@ -154,7 +158,7 @@ Figure: wsl-cache-reclaim の 1 回の実行
 
 - **指標**: `/proc/loadavg` の 5 分平均 (load5) を CPU 数で割った値です。CPU 数は `getconf _NPROCESSORS_ONLN` で得ます。load average は名前空間で区切られないため、VM 全体 (同時に動くほかのディストリビューションを含む) の負荷です。
 - **静かな状態**: load5 ÷ CPU 数が min(`IDLE_LOAD_PER_CPU`, `IDLE_LOAD_MAX` ÷ CPU 数) 未満のとき、つまり load5 が min(CPU 数 × `IDLE_LOAD_PER_CPU`, `IDLE_LOAD_MAX`) 未満のときです。
-- **一段落**: 静かな確認が `IDLE_CHECKS` 回続いたときです。
+- **一段落**: 静かな状態が `IDLE_QUIET_MINUTES` 分以上続いたときです。静かになった最初の確認の時刻を記録し、その後の確認で、作業中を挟まずにその時刻から `IDLE_QUIET_MINUTES` 分以上たっていれば一段落とします。時刻は `/proc/uptime` (起動からの秒数) で測ります。時計の合わせ直しの影響を受けないためです。
 - **繰り返さない条件**: 強い解放をした後は、作業中 (閾値以上) の確認を一度経るまで、次の強い解放をしません。
 
 既定値での閾値の例を示します。
@@ -163,7 +167,7 @@ Figure: wsl-cache-reclaim の 1 回の実行
 | --- | --- | --- | --- | --- |
 | load5 の閾値 | 0.4 | 0.8 | 1.0 | 1.0 |
 
-静かな回数と強い解放済みの状態は `/run/wsl-cache-reclaim/state` に保持します。WSL を再起動すると初期状態 (回数 0、未実施) に戻ります。ディレクトリがない場合 (手で実行した場合など) は、スクリプトが作ります。
+静かになった時刻と強い解放済みの状態は `/run/wsl-cache-reclaim/state` に保持します。WSL を再起動すると初期状態 (時刻なし、未実施) に戻ります。ディレクトリがない場合 (手で実行した場合など) は、スクリプトが作ります。
 
 ### 手による強い解放
 
@@ -222,7 +226,8 @@ Figure: wsl-cache-reclaim の 1 回の実行
     - キャッシュの量を `memory.stat` のファイルの LRU で測り、`/proc/meminfo` のファイルの LRU や `Cached` を使わないこと (両者に異なる値を与えて確かめる)
     - 上限以下では書き込まないこと、超過が 64 MiB 未満では書き込まないこと
     - 上限を超えると、超過分のバイト数に `swappiness=0` を付けて書くこと
-    - 静かな確認が 1 回では強い解放をせず、2 回続くと下限まで回収すること
+    - (第 4 版で変更) 静かな状態が `IDLE_QUIET_MINUTES` 未満では強い解放をせず、それ以上続くと下限まで回収すること。途中で作業中を挟むと、時間の数え直しになること。時刻は差し替えた `/proc/uptime` で与える
+    - (第 4 版で追加) `IDLE_QUIET_MINUTES` が 1 以上の整数でない場合に、終了コード 1 になること
     - 強い解放の後に静かな確認が続いても、繰り返さないこと。作業中を挟むと、再び強い解放をすること
     - 1 つの処理が CPU を使い続けている状態 (load5 = 1.0) を、どの CPU 数でも作業中と判定すること
     - `IDLE_CACHE_FLOOR_PERCENT=0` で強い解放をしないこと
@@ -238,6 +243,8 @@ Figure: wsl-cache-reclaim の 1 回の実行
 - 回収にかかった時間
 - Windows 全体の空きメモリー (`\Memory\Available MBytes`) の増加。`VmmemWSL` の使用量は権限の関係で読めないため、Windows 全体の空きで比べます。
 
+(第 4 版で追加) 重いビルドの最中の追従: c-modernization-kit 担当セッションのビルドの最中に、リポジトリのスクリプトを 1 分おきに 10〜20 分実行し、各確認の直前のファイルの LRU の最大値、回収量、Windows の Available を 10 秒おきに記録します。10 分おきだった 2026-12-20 22:35 の記録 (直前 44.35 GiB) と比べます。時刻は同セッションと調整します。
+
 ### インポートした状態での通しの確認
 
 OL8・OL9・OL10 の順に、1 OS ずつ次を行います。
@@ -247,6 +254,7 @@ OL8・OL9・OL10 の順に、1 OS ずつ次を行います。
 3. 試験用のディストリビューションで、次を確かめます。
     - `/sys/fs/cgroup` が cgroup 名前空間の root か (`memory.max` の有無、`/proc/self/cgroup`)。また、`memory.stat` のファイルの LRU が、そのディストリビューションの分だけを示すか (既存のディストリビューションと値が異なること)
     - 起動後に `wsl-cache-reclaim.timer` が有効かつ動作中で、次の実行時刻が設定されていること
+    - (第 4 版で追加) タイマーが 1 分おきに動くこと (3 分の間に、サービスの起動がジャーナルに 2 回以上あること)
     - `CACHE_LIMIT_PERCENT=1` と `IDLE_CACHE_FLOOR_PERCENT=0` を一時的に設定し、ファイルを読んでキャッシュを作ってから `systemctl start wsl-cache-reclaim.service` を実行すると、回収してジャーナルに 1 行記録し、サービスが成功すること
     - 設定を戻したうえで、`wsl-cache-reclaim --idle` が下限まで回収すること
     - 既存のディストリビューション (OracleLinux8-Dev) のファイルの LRU が、試験用のディストリビューションでの回収で減らないこと
@@ -260,7 +268,8 @@ OL8・OL9・OL10 の順に、1 OS ずつ次を行います。
 ### 受入条件
 
 - CI の上記の検査が 3 OS で成功すること。既存の「Test WSL derivative image」も、`set -euo pipefail` を付けた状態で成功すること。
-- WSL 上の実測で、上限の超過分だけファイルの LRU が減り、スワップの使用量が増えず、Windows 全体の空きメモリーが増えること。
+- WSL 上の実測で、上限の超過分だけファイルの LRU が減り、スワップの使用量が増えず、Windows 全体の空きメモリーが増えること (第 3 版までの範囲は、2026-12-20〜21 の 3 回の実測で確認済み)。
+- (第 4 版で追加) 重いビルドの最中の追従の実測で、各確認の直前のファイルの LRU の最大値が、10 分おきの記録 (44.35 GiB) より小さいこと。値はこの機械での一例として記録します。
 - インポートした状態での通しの確認が、3 OS とも上記の項目 (第 3 版で追加した getty の項目を含む) を満たすこと。確認後に、試験用のディストリビューション、イメージ、tar が残っていないこと。
 - `examples/import-wsl/README.md` と `README.md` に、上記の案内があること。
 
@@ -271,4 +280,5 @@ OL8・OL9・OL10 の順に、1 OS ずつ次を行います。
 | `AGENTS.md` の「カスタムインストール処理」 | WSL 用 rootfs のキャッシュ回収 (`src/wsl/wsl-cache-reclaim*`) の要点。`memory.reclaim` と `swappiness=0` を使い `drop_caches` を使わないこと、既定値は CPU 数と MemTotal に応じて変わる形で決めること、キャッシュの量は回収と同じ cgroup で測ること、試験は `tests/verify-wsl-cache-reclaim.sh` であること |
 | スクリプトの冒頭のコメント | 判定と回収の規則、cgroup の `memory.stat` のファイルの LRU を使う理由、`--idle`、試験用の環境変数 |
 | 設定ファイルのコメント | 各値の意味、既定値、強い解放の止め方 |
+| `AGENTS.md` の「カスタムインストール処理」 (第 4 版で追加) | 確認の間隔が 1 分で、一段落の判定は時間 (`IDLE_QUIET_MINUTES`) で行うこと。重いビルドの間のキャッシュの戻りの速さが理由であること |
 | `AGENTS.md` の「カスタムインストール処理」 (第 3 版で追加) | WSL 用 rootfs では、全ディストリビューションで共有する tty1 を取り合うため、`getty@tty1.service` を mask していること |
