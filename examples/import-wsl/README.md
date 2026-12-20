@@ -6,6 +6,9 @@ OL8、OL9、OL10 に対応しています。
 インポート後に WSL2 の仮想ディスク (`ext4.vhdx`) を圧縮するスクリプト `compact-wsl.ps1` も同梱しています。
 詳細は [仮想ディスクの圧縮](#仮想ディスクの圧縮) を参照してください。
 
+WSL 用 rootfs は、積み上がったページ キャッシュを定期的に回収し、Windows へメモリーを返します。
+詳細は [メモリーの解放](#メモリーの解放) を参照してください。
+
 ## 概要
 
 このスクリプトは、GitHub Releases から取得した WSL2 用 rootfs (`tar.gz` または `tar`) を使用し、WSL2 ディストリビューションとしてインポートします。
@@ -258,6 +261,93 @@ Podman API socket を再度有効化する場合は、次のコマンドを実�
 systemctl --user enable --now podman.socket
 ```
 
+### メモリーの解放
+
+WSL でビルドやテストを続けると、Linux のページ キャッシュ (読み書きしたファイルの内容を覚えておくメモリー) が積み上がります。キャッシュは Linux から見れば空きメモリーと同じ扱いですが、Windows から見ると WSL の使用メモリー (タスク マネージャーの `VmmemWSL`) として残ります。
+
+WSL 用 rootfs には、キャッシュを定期的に回収して Windows へ返す `wsl-cache-reclaim.timer` が入っており、インポート直後から有効です。
+
+- **平常時**: 10 分おきにキャッシュの量を確かめ、VM のメモリー (MemTotal) の 25% を超えた分を回収します。古いキャッシュから回収するため、作業中のキャッシュは残ります。
+- **ディストリビューションごと**: キャッシュの量の測定と回収は、ディストリビューションごとに行います (cgroup 単位)。OL8・OL9・OL10 を同時に動かす場合、上限はそれぞれに適用されます。
+- **負荷が一段落したとき**: load average の 5 分平均が閾値を下回る確認が 2 回続いたら、MemTotal の 5% まで回収します。一度回収したら、作業が再開して再び一段落するまで繰り返しません。
+- **閾値**: CPU 数 × 0.1 と 1.0 の小さいほうです。4 コアでは 0.4、8 コアでは 0.8、10 コア以上では 1.0 です。load average は、同時に動くほかのディストリビューションを含む VM 全体の値です。
+- **プログラムのメモリー**: 回収は cgroup v2 の `memory.reclaim` に `swappiness=0` を付けて行うため、プログラムのメモリーはスワップへ追い出しません。プログラムが使うメモリーそのものは減りません。
+- **対応していない環境**: `memory.reclaim` がない (Linux 5.19 より前のカーネルなど)、または `swappiness=` 引数を受け付けないカーネルでは、何も回収せず、ジャーナルに理由を 1 行記録します。
+
+#### 動作の確認
+
+```bash
+systemctl list-timers wsl-cache-reclaim.timer
+journalctl -u wsl-cache-reclaim
+```
+
+回収したときだけ、ジャーナルに回収前後のキャッシュの量を記録します。
+
+#### 設定の変更
+
+上限、下限、閾値、連続回数は `/etc/sysconfig/wsl-cache-reclaim` で変更します。各値の意味と既定値は、ファイル内のコメントを参照してください。変更は次回の実行から反映されます。
+
+```bash
+sudo vi /etc/sysconfig/wsl-cache-reclaim
+```
+
+| 変数 | 既定値 | 意味 |
+| --- | --- | --- |
+| `CACHE_LIMIT_PERCENT` | 25 | 平常時の上限 (MemTotal に対する %) |
+| `IDLE_CACHE_FLOOR_PERCENT` | 5 | 一段落したときに回収する先の下限 (MemTotal に対する %)。0 にすると、一段落したときの回収と `--idle` を止めます |
+| `IDLE_LOAD_PER_CPU` | 0.1 | 閾値の CPU 数あたりの値 |
+| `IDLE_LOAD_MAX` | 1.0 | 閾値の最大値 |
+| `IDLE_CHECKS` | 2 | 一段落と判定するまでに続く、静かな確認の回数 |
+
+確認の間隔は、タイマーのドロップインで変更します。
+
+```bash
+sudo systemctl edit wsl-cache-reclaim.timer
+```
+
+```ini
+[Timer]
+OnUnitActiveSec=
+OnUnitActiveSec=5min
+```
+
+#### 止め方
+
+```bash
+sudo systemctl disable --now wsl-cache-reclaim.timer
+```
+
+#### すぐに大きく回収する
+
+Windows 側で多くのメモリーを使う処理を始める前などは、負荷によらず、すぐに下限 (既定は MemTotal の 5%) まで回収できます。作業中のキャッシュもある程度失われ、直後のビルドなどが遅くなることがあるため、必要なときに使ってください。
+
+```bash
+sudo wsl-cache-reclaim --idle
+```
+
+Windows の PowerShell からは、ディストリビューション名を指定して実行します。
+
+```powershell
+wsl -d OracleLinux8-Dev -u root /usr/local/sbin/wsl-cache-reclaim --idle
+```
+
+`--idle` は、タイマーの判定 (一段落の検出) には影響しません。引数なしで `sudo wsl-cache-reclaim` を実行すると、タイマーからの実行と同じ判定で一度だけ回収します。
+
+#### VM のメモリーの上限 (オプション)
+
+キャッシュを回収しても、VM が使えるメモリーの上限は変わりません。上限は Windows 側の `%USERPROFILE%\.wslconfig` の `memory=` で決まり、既定は Windows のメモリーの 50% です。適した値は PC のメモリー量と作業の内容によって大きく異なるため、この rootfs では設定しません。プログラム自体が大量のメモリーを使い、Windows 側が足りなくなる場合に、必要に応じて設定してください。
+
+```ini
+[wsl2]
+memory=16GB
+```
+
+- `.wslconfig` は、その Windows ユーザーのすべての WSL 2 ディストリビューションに効きます。
+- 反映には、`wsl --shutdown` で WSL を停止してから起動し直す必要があります。
+- 小さくしすぎると、ビルドなどでメモリーが足りなくなります。
+
+詳細は [WSL の詳細設定](https://learn.microsoft.com/windows/wsl/wsl-config) を参照してください。
+
 ## 仮想ディスクの圧縮
 
 WSL2 のディストリビューションは、ファイルシステムを Windows 上の仮想ディスクファイル `ext4.vhdx` に保存します。
@@ -397,6 +487,22 @@ wsl --unregister OracleLinux8-Dev
 # 再度インポート (release asset を使用する標準手順)
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" -WslDistroName "OracleLinux8-Dev"
 ```
+
+### 起動後の状態が degraded になる
+
+同じ PC で複数のディストリビューションを使うと、`systemctl is-system-running` が `degraded` を返し、`systemctl --failed` に `getty@tty1.service` が表示されることがあります。SSH や Podman などの動作には影響しません。
+
+WSL のディストリビューションは 1 つの VM で動き、`/dev/tty1` を共有します。各ディストリビューションの `getty@tty1.service` が tty1 を取り合い、ほかのディストリビューションの起動・停止のたびに起動し直します。起動の上限 (10 秒間に 5 回) に達すると `failed` になります。WSL では tty1 の画面を見る手段がないため、このサービスは使われません。
+
+新しい rootfs では、このサービスを止めてあります。それより前にインポートしたディストリビューションでは、次を実行してください。
+
+```bash
+sudo systemctl disable --now getty@tty1.service
+sudo systemctl mask getty@tty1.service
+sudo systemctl reset-failed
+```
+
+元に戻すには、`sudo systemctl unmask getty@tty1.service` と `sudo systemctl enable --now getty@tty1.service` を実行します。
 
 ## アンインストール
 

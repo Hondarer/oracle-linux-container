@@ -1,0 +1,196 @@
+#!/bin/bash
+# wsl-cache-reclaim: WSL の VM のページ キャッシュを回収し、Windows へメモリーを返します。
+#
+# 使い方:
+#   wsl-cache-reclaim          タイマーからの実行 (wsl-cache-reclaim.timer、既定は 10 分おき)
+#   wsl-cache-reclaim --idle   負荷によらず、すぐに下限まで回収 (手による強い解放)
+#   wsl-cache-reclaim --help   使い方を表示
+#
+# タイマーからの実行では、次を行います。
+#
+#   1. ページ キャッシュの量を、/sys/fs/cgroup/memory.stat の active_file と inactive_file の和
+#      (この cgroup のファイルの LRU) で求めます。
+#      - WSL のディストリビューションはすべて 1 つの VM で動きますが、/sys/fs/cgroup は
+#        ディストリビューションごとの cgroup です。memory.reclaim はこの cgroup のキャッシュだけを
+#        回収するため、量も同じ cgroup で測ります。/proc/meminfo で VM 全体を測ると、ほかの
+#        ディストリビューションの分のために、自分の作業中のキャッシュまで返し続けてしまいます。
+#      - 共有メモリー (tmpfs など) は anon の LRU にあり swappiness=0 では回収されないため、
+#        shmem を含む file や Cached は使いません。
+#   2. 平常時は、キャッシュが MemTotal (VM のメモリー) の CACHE_LIMIT_PERCENT % を超えた分を回収します。
+#   3. load average の 5 分平均 (VM 全体) が min(CPU 数 x IDLE_LOAD_PER_CPU, IDLE_LOAD_MAX) 未満の
+#      確認が IDLE_CHECKS 回続いたら一段落と判定し、MemTotal の IDLE_CACHE_FLOOR_PERCENT % まで
+#      回収します (強い解放)。強い解放の後は、作業中 (閾値以上) の確認を一度経るまで繰り返しません。
+#   4. 回収は memory.reclaim に "<バイト数> swappiness=0" を書いて行います。プログラムのメモリー
+#      (anon) はスワップへ追い出しません。drop_caches は使いません。超過が 64 MiB 未満なら見送ります。
+#      memory.reclaim がない、または swappiness= 引数を受け付けないカーネルでは、回収せずに
+#      理由を 1 行出力して正常終了します。
+#
+# --idle は、判定の状態 (/run/wsl-cache-reclaim/state) を読み書きせず、下限まで回収します。
+# 回収の規則はタイマーからの実行と同じです。
+#
+# 設定は /etc/sysconfig/wsl-cache-reclaim で変更します。間隔はタイマーのドロップインで変更します。
+#
+# 試験専用の環境変数 (設定ファイルには書きません):
+#   WSL_CACHE_RECLAIM_ROOT    読み書きするパス (/proc、/sys、/run、/etc) の前に付けるディレクトリ
+#   WSL_CACHE_RECLAIM_NPROC   CPU 数
+#   WSL_CACHE_RECLAIM_WRITER  memory.reclaim への書き込みを代わりに行うコマンド。
+#                             第 1 引数に書き込む文字列、第 2 引数に書き込み先を受け取り、
+#                             失敗時は標準エラーに strerror の文言を出力して非 0 で終了します。
+set -u
+# エラーの文言 (EAGAIN・EINVAL の判別に使う) を英語に固定します。
+export LC_ALL=C
+
+usage() {
+    cat <<'USAGE'
+Usage: wsl-cache-reclaim [--idle | --help]
+  (no option)  check the page cache and reclaim it as wsl-cache-reclaim.timer does
+  --idle       reclaim the page cache down to IDLE_CACHE_FLOOR_PERCENT now, regardless of load
+  --help       show this help
+Settings: /etc/sysconfig/wsl-cache-reclaim
+USAGE
+}
+
+manual=0
+case "$#:${1:-}" in
+    0:) ;;
+    1:--idle) manual=1 ;;
+    1:--help | 1:-h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+root="${WSL_CACHE_RECLAIM_ROOT:-}"
+config="$root/etc/sysconfig/wsl-cache-reclaim"
+meminfo="$root/proc/meminfo"
+loadavg="$root/proc/loadavg"
+memory_stat="$root/sys/fs/cgroup/memory.stat"
+reclaim="$root/sys/fs/cgroup/memory.reclaim"
+state_dir="$root/run/wsl-cache-reclaim"
+state="$state_dir/state"
+
+# 超過がこの量未満なら、細かい書き込みを避けるために回収を見送ります。
+min_reclaim_bytes=$((64 * 1024 * 1024))
+
+CACHE_LIMIT_PERCENT=25
+IDLE_CACHE_FLOOR_PERCENT=5
+IDLE_LOAD_PER_CPU=0.1
+IDLE_LOAD_MAX=1.0
+IDLE_CHECKS=2
+
+if [ -r "$config" ]; then
+    # shellcheck source=/dev/null
+    . "$config"
+fi
+
+fail() {
+    echo "wsl-cache-reclaim: $*" >&2
+    exit 1
+}
+
+is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
+is_positive_decimal() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$|^\.[0-9]+$ ]] && awk -v v="$1" 'BEGIN { exit !(v > 0) }'; }
+
+is_uint "$CACHE_LIMIT_PERCENT" && [ "$CACHE_LIMIT_PERCENT" -ge 1 ] && [ "$CACHE_LIMIT_PERCENT" -le 100 ] ||
+    fail "CACHE_LIMIT_PERCENT must be an integer from 1 to 100: '$CACHE_LIMIT_PERCENT'"
+is_uint "$IDLE_CACHE_FLOOR_PERCENT" && [ "$IDLE_CACHE_FLOOR_PERCENT" -le 100 ] ||
+    fail "IDLE_CACHE_FLOOR_PERCENT must be an integer from 0 to 100: '$IDLE_CACHE_FLOOR_PERCENT'"
+[ "$IDLE_CACHE_FLOOR_PERCENT" -eq 0 ] || [ "$IDLE_CACHE_FLOOR_PERCENT" -lt "$CACHE_LIMIT_PERCENT" ] ||
+    fail "IDLE_CACHE_FLOOR_PERCENT must be 0 or less than CACHE_LIMIT_PERCENT: '$IDLE_CACHE_FLOOR_PERCENT'"
+is_positive_decimal "$IDLE_LOAD_PER_CPU" ||
+    fail "IDLE_LOAD_PER_CPU must be a decimal greater than 0: '$IDLE_LOAD_PER_CPU'"
+is_positive_decimal "$IDLE_LOAD_MAX" ||
+    fail "IDLE_LOAD_MAX must be a decimal greater than 0: '$IDLE_LOAD_MAX'"
+is_uint "$IDLE_CHECKS" && [ "$IDLE_CHECKS" -ge 1 ] ||
+    fail "IDLE_CHECKS must be an integer of 1 or more: '$IDLE_CHECKS'"
+
+if [ "$manual" = 1 ] && [ "$IDLE_CACHE_FLOOR_PERCENT" -eq 0 ]; then
+    echo "wsl-cache-reclaim: IDLE_CACHE_FLOOR_PERCENT is 0 (strong reclaim is disabled); nothing reclaimed"
+    exit 0
+fi
+
+if [ ! -e "$reclaim" ]; then
+    echo "wsl-cache-reclaim: $reclaim is not available (requires cgroup v2 and Linux 5.19 or later); nothing reclaimed"
+    exit 0
+fi
+
+# MemTotal (KiB)
+mem_total_kib=$(awk '$1 == "MemTotal:" { print $2; found = 1 } END { exit !found }' "$meminfo") ||
+    fail "cannot read MemTotal from $meminfo"
+# この cgroup のファイルの LRU (KiB)
+file_lru_kib() {
+    awk '$1 == "active_file" { a = $2; n++ } $1 == "inactive_file" { i = $2; n++ }
+         END { if (n != 2) exit 1; printf "%d\n", (a + i) / 1024 }' "$memory_stat"
+}
+gib() { awk -v k="$1" 'BEGIN { printf "%.2f GiB", k / 1048576 }'; }
+
+cache_kib=$(file_lru_kib) || fail "cannot read active_file/inactive_file from $memory_stat"
+
+if [ "$manual" = 1 ]; then
+    mode=manual
+    target_percent=$IDLE_CACHE_FLOOR_PERCENT
+    load_info="load5=- threshold=-"
+else
+    nproc="${WSL_CACHE_RECLAIM_NPROC:-$(getconf _NPROCESSORS_ONLN)}"
+    is_uint "$nproc" && [ "$nproc" -ge 1 ] || fail "invalid CPU count: '$nproc'"
+    read -r _ load5 _ < "$loadavg" || fail "cannot read $loadavg"
+
+    # 前回までの状態 (静かな確認の回数、強い解放済みか)
+    quiet_count=0
+    idle_done=0
+    if [ -r "$state" ]; then
+        read -r quiet_count idle_done < "$state" || true
+        is_uint "$quiet_count" || quiet_count=0
+        [ "$idle_done" = 1 ] || idle_done=0
+    fi
+
+    threshold=$(awk -v n="$nproc" -v per="$IDLE_LOAD_PER_CPU" -v max="$IDLE_LOAD_MAX" \
+        'BEGIN { t = n * per; if (t > max) t = max; printf "%.2f", t }')
+    if awk -v l="$load5" -v t="$threshold" 'BEGIN { exit !(l < t) }'; then
+        quiet_count=$((quiet_count + 1))
+    else
+        quiet_count=0
+        idle_done=0
+    fi
+
+    mode=normal
+    target_percent=$CACHE_LIMIT_PERCENT
+    if [ "$quiet_count" -ge "$IDLE_CHECKS" ] && [ "$idle_done" = 0 ] && [ "$IDLE_CACHE_FLOOR_PERCENT" -gt 0 ]; then
+        mode=idle
+        target_percent=$IDLE_CACHE_FLOOR_PERCENT
+        idle_done=1
+    fi
+
+    if ! { mkdir -p "$state_dir" && echo "$quiet_count $idle_done" > "$state"; }; then
+        fail "cannot write $state"
+    fi
+    load_info="load5=$load5 threshold=$threshold"
+fi
+
+target_kib=$((mem_total_kib * target_percent / 100))
+excess_bytes=$(((cache_kib - target_kib) * 1024))
+if [ "$excess_bytes" -lt "$min_reclaim_bytes" ]; then
+    if [ "$manual" = 1 ]; then
+        echo "wsl-cache-reclaim: cache $(gib "$cache_kib") is already within the floor $(gib "$target_kib"); nothing reclaimed"
+    fi
+    exit 0
+fi
+
+request="$excess_bytes swappiness=0"
+if [ -n "${WSL_CACHE_RECLAIM_WRITER:-}" ]; then
+    error=$("$WSL_CACHE_RECLAIM_WRITER" "$request" "$reclaim" 2>&1)
+else
+    error=$( { printf '%s' "$request" > "$reclaim"; } 2>&1)
+fi
+status=$?
+
+after_kib=$(file_lru_kib) || after_kib=$cache_kib
+summary="mode=$mode $load_info cache $(gib "$cache_kib") -> $(gib "$after_kib") (target $(gib "$target_kib"), requested $(gib $((excess_bytes / 1024))))"
+if [ "$status" -eq 0 ]; then
+    echo "wsl-cache-reclaim: reclaimed: $summary"
+elif [[ "$error" == *"Resource temporarily unavailable"* ]]; then
+    echo "wsl-cache-reclaim: reclaimed partially: $summary"
+elif [[ "$error" == *"Invalid argument"* ]]; then
+    echo "wsl-cache-reclaim: the kernel does not accept 'swappiness=' for memory.reclaim; nothing reclaimed"
+else
+    fail "failed to write to $reclaim: $error"
+fi
+exit 0

@@ -37,6 +37,25 @@ echo "default=user" >> /etc/wsl.conf
 echo "[boot]"       >> /etc/wsl.conf
 echo "systemd=true" >> /etc/wsl.conf
 
+# ページ キャッシュの定期回収 (Containerfile.wsl が /tmp/wsl-cache-reclaim/ へ配置)
+# WSL の VM に積み上がるページ キャッシュを回収し、Windows へメモリーを返します。
+# 既定で有効にします。止めるには systemctl disable --now wsl-cache-reclaim.timer を実行します。
+install -m 0755 /tmp/wsl-cache-reclaim/wsl-cache-reclaim /usr/local/sbin/wsl-cache-reclaim
+install -m 0644 /tmp/wsl-cache-reclaim/wsl-cache-reclaim.service \
+                /tmp/wsl-cache-reclaim/wsl-cache-reclaim.timer \
+                /etc/systemd/system/
+install -m 0644 /tmp/wsl-cache-reclaim/wsl-cache-reclaim.sysconfig /etc/sysconfig/wsl-cache-reclaim
+mkdir -p /etc/systemd/system/timers.target.wants
+ln -s ../wsl-cache-reclaim.timer \
+    /etc/systemd/system/timers.target.wants/wsl-cache-reclaim.timer
+
+# WSL のディストリビューションは 1 つの VM で動き、/dev/tty1 を共有します。
+# 複数のディストリビューションの getty@tty1 が tty1 を取り合って起動を繰り返し、
+# 起動の上限に達すると failed になって systemd の状態が degraded になるため、止めます。
+# WSL では tty1 の画面を見る手段がなく、このサービスは使われません。
+rm -f /etc/systemd/system/getty.target.wants/getty@tty1.service
+ln -sfn /dev/null /etc/systemd/system/getty@tty1.service
+
 # ロケールの設定
 echo 'export LANG=ja_JP.UTF-8' >> /home/user/.bashrc
 
