@@ -2,6 +2,11 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 COPY wsl/prepare-wsl-rootfs.sh /usr/local/bin/prepare-wsl-rootfs.sh
+COPY wsl/wsl-cache-reclaim \
+     wsl/wsl-cache-reclaim.service \
+     wsl/wsl-cache-reclaim.timer \
+     wsl/wsl-cache-reclaim.sysconfig \
+     /tmp/wsl-cache-reclaim/
 
 RUN chmod 0755 /usr/local/bin/prepare-wsl-rootfs.sh && \
     /usr/local/bin/prepare-wsl-rootfs.sh && \

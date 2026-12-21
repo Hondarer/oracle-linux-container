@@ -1,0 +1,11 @@
+[Unit]
+Description=Reclaim page cache of the WSL VM
+Documentation=https://github.com/hondarer/oracle-linux-container/blob/main/examples/import-wsl/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wsl-cache-reclaim
+Nice=19
+IOSchedulingClass=idle
+RuntimeDirectory=wsl-cache-reclaim
+RuntimeDirectoryPreserve=yes

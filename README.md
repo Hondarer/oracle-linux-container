@@ -503,6 +503,9 @@ wsl -d OracleLinux8-Dev
 使用を続けて大きくなった仮想ディスク (`ext4.vhdx`) は、`examples/import-wsl/compact-wsl.ps1` で圧縮できます。
 詳細は [仮想ディスクの圧縮](examples/import-wsl/README.md#仮想ディスクの圧縮) を参照してください。
 
+WSL 用 rootfs は、ビルドなどで積み上がったページ キャッシュを定期的に回収し、Windows へメモリーを返します (`wsl-cache-reclaim.timer`、既定で有効)。
+詳細は [メモリーの解放](examples/import-wsl/README.md#メモリーの解放) を参照してください。
+
 ### WSL で Podman を利用する
 
 WSL 用 rootfs には rootless Podman、Docker 互換の `docker` コマンド、`podman-compose` が含まれます。

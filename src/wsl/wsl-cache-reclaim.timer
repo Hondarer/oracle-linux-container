@@ -1,0 +1,17 @@
+[Unit]
+Description=Reclaim page cache of the WSL VM periodically
+Documentation=https://github.com/hondarer/oracle-linux-container/blob/main/examples/import-wsl/README.md
+
+[Timer]
+# 間隔を変更するには、sudo systemctl edit wsl-cache-reclaim.timer で次のように書きます。
+#   [Timer]
+#   OnUnitActiveSec=
+#   OnUnitActiveSec=30s
+# 一段落の判定は時間 (IDLE_QUIET_MINUTES) で行うため、間隔を変えても判定の意味は変わりません。
+# 重いビルドの間はキャッシュがすぐ戻るため、長い間隔では上限を保てません。
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
