@@ -1,14 +1,14 @@
 #!/bin/bash
 # 一時コンテナ内で root として実行する Git の統合テスト。
 set -euo pipefail
-test "$(git --version)" = 'git version 2.56.0'
+test "$(git --version)" = 'git version 2.56.1'
 test "$(command -v git)" = /usr/local/bin/git
 test "$(git --exec-path)" = /usr/local/libexec/git-core
 test -x "$(git --exec-path)/git-remote-https"
 test -x "$(git --exec-path)/git-http-push"
 test "$(LC_ALL=C man -w git)" = /usr/local/share/man/man1/git.1
 test "$(man -w git)" = /usr/local/share/man/man1/git.1
-grep -F 'Git 2.56.0' /usr/local/share/man/man1/git.1
+grep -F 'Git 2.56.1' /usr/local/share/man/man1/git.1
 visudo -c
 grep -Fx '%wheel ALL=(ALL) NOPASSWD: ALL' /etc/sudoers.d/wheel
 # PAM に依存せず、sudoers に設定した Git 優先の secure_path を検証する。
@@ -65,7 +65,7 @@ id -nG "${GIT_TEST_USER}" | grep -qw wheel
 su - "${GIT_TEST_USER}" -s /bin/bash -c '
     set -eu
     test "$(command -v git)" = /usr/local/bin/git
-    test "$(git --version)" = "git version 2.56.0"
+    test "$(git --version)" = "git version 2.56.1"
     # bash-completion 2.7 (OL8) の初期化は通常の対話シェルと同じ設定で行う。
     set +eu
     source /usr/share/bash-completion/bash_completion
@@ -79,4 +79,4 @@ unset GIT_CONFIG_NOSYSTEM
 git config --file /etc/gitconfig verification.git256 true
 test "$(git config --system --show-origin --get verification.git256)" = $'file:/etc/gitconfig\ttrue'
 git config --file /etc/gitconfig --unset verification.git256
-echo 'Git 2.56.0 integration checks passed'
+echo 'Git 2.56.1 integration checks passed'

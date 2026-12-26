@@ -29,9 +29,9 @@ from pip._vendor import certifi as pip_certifi
 from pip._vendor.packaging.version import Version
 import pip
 
-if Version(pip.__version__) < Version("26.2.2"):
-    raise RuntimeError(f"pip {pip.__version__}: upgrade to 26.2.2 or later")
-if Version(ensurepip.version()) < Version("26.2.2"):
+if Version(pip.__version__) < Version("26.3.1"):
+    raise RuntimeError(f"pip {pip.__version__}: upgrade to 26.3.1 or later")
+if Version(ensurepip.version()) < Version("26.3.1"):
     raise RuntimeError(f"ensurepip {ensurepip.version()}: new venvs would use unpatched pip")
 for label, module in (("certifi", certifi), ("pip vendored certifi", pip_certifi)):
     if Version(module.__version__) < Version("2026.10.19"):
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix="ca-trust-venv-") as directory:
 import pip
 from pip._vendor import certifi
 from pip._vendor.packaging.version import Version
-assert Version(pip.__version__) >= Version('26.2.2'), pip.__version__
+assert Version(pip.__version__) >= Version('26.3.1'), pip.__version__
 assert Version(certifi.__version__) >= Version('2026.10.19'), certifi.__version__
 print('new venv: pip ' + pip.__version__ + ', certifi ' + certifi.__version__)
 """], check=True)

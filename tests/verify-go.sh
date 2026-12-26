@@ -1,7 +1,7 @@
 #!/bin/bash
 # 一時コンテナ内で root として実行する Go の統合テスト。外部ネットワークに依存しない。
 set -euo pipefail
-GO_VERSION=1.27.4
+GO_VERSION=1.27.5
 test "$(go version)" = "go version go${GO_VERSION} linux/amd64"
 test "$(command -v go)" = /usr/local/bin/go
 test "$(command -v gofmt)" = /usr/local/bin/gofmt

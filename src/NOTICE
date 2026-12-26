@@ -21,12 +21,12 @@ License: MIT License
 Copyright: OpenJS Foundation and contributors
 URL: https://github.com/nodejs/node
 
-@antfu/ni 30.5.0
+@antfu/ni 30.6.0
 License: MIT License
 Copyright: Anthony Fu and contributors
 URL: https://github.com/antfu-collective/ni
 
-pnpm 12.5.1
+pnpm 12.30.1
 License: MIT License
 Copyright: pnpm contributors
 URL: https://github.com/pnpm/pnpm
@@ -46,11 +46,11 @@ License: Python Software Foundation License (PSF)
 Copyright: Python Software Foundation
 URL: https://www.python.org/
 
-Go 1.27.4 (OL8 / OL9 / OL10)
+Go 1.27.5 (OL8 / OL9 / OL10)
 License: BSD 3-Clause License
 Copyright: The Go Authors
 URL: https://go.dev/
-Source: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+Source: https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
 License File: /usr/local/go/LICENSE
 Note: Official binary distribution installed into /usr/local/go. The
       toolchain's own tests are removed and GOTOOLCHAIN defaults to local.
@@ -65,12 +65,12 @@ License: BSD 3-Clause License
 Copyright: Kitware, Inc.
 URL: https://cmake.org/
 
-Git 2.56.0 (OL8 / OL9 / OL10)
+Git 2.56.1 (OL8 / OL9 / OL10)
 License: GNU General Public License v2.0 (GPL-2.0-only), with separately
          licensed bundled components as described in the source tree
 Copyright: Linus Torvalds, Junio C Hamano, and contributors
 URL: https://git-scm.com/
-Source: https://www.kernel.org/pub/software/scm/git/git-2.56.0.tar.xz
+Source: https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
 License File: /usr/local/share/doc/git/COPYING
 Note: Built from official source into /usr/local with matching Bash completion
       and man pages. The system configuration file remains /etc/gitconfig.
@@ -90,17 +90,17 @@ License: MIT License
 Copyright: Contributors
 URL: https://github.com/Hondarer/doxybook2-bin
 
-PlantUML 1.2026.8
+PlantUML 1.2026.10
 License: GNU General Public License v3.0 (GPL-3.0)
 Copyright: PlantUML Contributors
 URL: https://plantuml.com/
 
-Pandoc 3.11
+Pandoc 3.15
 License: GNU General Public License v2.0 or later (GPL-2.0+)
 Copyright: John MacFarlane
 URL: https://pandoc.org/
 
-pandoc-crossref 0.3.25a
+pandoc-crossref 0.3.27
 License: GNU General Public License v2.0 or later (GPL-2.0+)
 Copyright: Nikolay Yakimov
 URL: https://github.com/lierdakil/pandoc-crossref
@@ -121,7 +121,7 @@ Package Source: RPM Fusion free (OL8 / OL10); Oracle EPEL ffmpeg-free (OL9)
 TESTING FRAMEWORKS
 ================================================================================
 
-gcovr
+gcovr 8.9
 License: BSD 3-Clause License
 Copyright: gcovr authors
 URL: https://gcovr.com/
@@ -135,12 +135,12 @@ License: BSD 2-Clause License
 Copyright: Tom Christie
 URL: https://github.com/mkdocs/mkdocs
 
-MarkItDown (all optional dependencies enabled)
+MarkItDown 0.1.10 (all optional dependencies enabled)
 License: MIT License
 Copyright: Microsoft Corporation
 URL: https://github.com/microsoft/markitdown
 
-Material for MkDocs 9.7.7
+Material for MkDocs 9.8.3
 License: MIT License
 Copyright: Martin Donath
 URL: https://github.com/squidfunk/mkdocs-material
@@ -165,7 +165,7 @@ License: Apache License 2.0
 Copyright: watchdog authors and contributors
 URL: https://github.com/gorakhargosh/watchdog
 
-hjson
+hjson 3.1.0
 License: MIT License
 Copyright: Christian Zangl
 URL: https://github.com/hjson/hjson-py
@@ -229,13 +229,13 @@ License: BSD-like License
 Copyright: Itaru Ichikawa
 URL: https://osdn.net/projects/nkf/
 
-clang-format / LLVM 23.1.1
+clang-format / LLVM 23.1.7
 License: Apache License 2.0 with LLVM Exceptions
 Copyright: LLVM Contributors
 URL: https://github.com/llvm/llvm-project
-Source: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.1
+Source: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7
 
-cloc (Count Lines of Code) 2.10
+cloc (Count Lines of Code) 2.12
 License: GNU General Public License v2.0 (GPL-2.0)
 Copyright: Al Danial
 URL: https://github.com/AlDanial/cloc
@@ -245,17 +245,17 @@ License: MIT License
 Copyright: EditorConfig Checker Contributors
 URL: https://github.com/editorconfig-checker/editorconfig-checker
 
-gh (GitHub CLI) 2.101.0
+gh (GitHub CLI) 2.108.0
 License: MIT License
 Copyright: GitHub, Inc.
 URL: https://github.com/cli/cli
 
-glab (GitLab CLI) 1.118.0
+glab (GitLab CLI) 1.140.0
 License: MIT License
 Copyright: GitLab B.V.
 URL: https://gitlab.com/gitlab-org/cli
 
-PowerShell 7.6.6
+PowerShell 7.6.11
 License: MIT License
 Copyright: Microsoft Corporation
 URL: https://github.com/PowerShell/PowerShell
@@ -284,7 +284,7 @@ License: Bitstream Vera Fonts Copyright + Arev Fonts License
 Copyright: DejaVu fonts team
 URL: https://dejavu-fonts.github.io/
 
-UDEV Gothic HSRFEM 2.2.0.1
+UDEV Gothic HSRFEM 2.2.0.2
 License: SIL Open Font License 1.1
 Copyright: Original by yuru7, RF & EM variant by Hondarer
 URL: https://github.com/Hondarer/udev-gothic-rf
@@ -294,7 +294,7 @@ Original: https://github.com/yuru7/udev-gothic
 JAPANESE LANGUAGE SUPPORT
 ================================================================================
 
-man-pages-ja (Japanese Manual Pages) 20260115
+man-pages-ja (Japanese Manual Pages) 20261216
 License: Various (GPL, BSD, MIT, and others)
 Copyright: JM Project (Japanese Manual Project)
 URL: https://github.com/linux-jm/manual

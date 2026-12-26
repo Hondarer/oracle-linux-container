@@ -27,7 +27,7 @@
 Dockerfile は `ARG OL_VERSION` により、OL8/OL9/OL10 をサポートします。
 
 1. Oracle Linux パッケージの更新と開発ツールの導入
-2. 開発環境 (Git 2.56.0、Node.js 24、Java 21、.NET 10、Python 3.12、Go 1.27.4)
+2. 開発環境 (Git 2.56.1、Node.js 24、Java 21、.NET 10、Python 3.12、Go 1.27.5)
 3. ドキュメント生成ツール (Doxygen、PlantUML、Pandoc 系)
 4. 日本語環境とフォント設定
 5. SSH サーバーと認証キー設定
@@ -109,13 +109,13 @@ ssh-keygen -R "[127.0.0.1]:40822"
 
 ### インストール済みツール
 
-- **言語ランタイム**: Node.js 24、Java 21、.NET 10、Python 3.12、Go 1.27.4 (OL8/9/10 共通)
-- **ビルドツール**: GCC、Make、CMake、automake、libtool、clang-format (LLVM 23.1.1)、Perl モジュール (IPC::Cmd、Time::Piece、FindBin)
+- **言語ランタイム**: Node.js 24、Java 21、.NET 10、Python 3.12、Go 1.27.5 (OL8/9/10 共通)
+- **ビルドツール**: GCC、Make、CMake、automake、libtool、clang-format (LLVM 23.1.7)、Perl モジュール (IPC::Cmd、Time::Piece、FindBin)
 - **開発ライブラリ**: openssl-devel、libssh-devel、libcurl-devel、binutils-devel、elfutils-devel、readline-devel、libedit-devel
 - **ドキュメント**: Doxygen、doxybook2、PlantUML、Pandoc、Marp CLI、Mermaid CLI、Widdershins
-- **Python パッケージ (システム)**: pytest、pytest-cov、gcovr、hjson、yamllint、libclang 18.1.1、podman-compose、mkdocs 1.6.1、mkdocs-material 9.7.7、markdown-callouts 0.4.0、mkdocs-awesome-nav 3.3.0、markitdown[all] (バージョン固定なし。pymdown-extensions と watchdog は推移的依存)
+- **Python パッケージ (システム)**: pytest 9.2.0、pytest-cov 7.1.0、gcovr 8.9、hjson 3.1.0、yamllint 1.38.0、libclang 18.1.1、podman-compose 1.6.0、mkdocs 1.6.1、mkdocs-material 9.8.3、markdown-callouts 0.4.0、mkdocs-awesome-nav 3.3.0、markitdown[all] 0.1.10 (pymdown-extensions と watchdog は推移的依存)
 - **ユーティリティ**: jq、tree、rsync、ripgrep (`rg`、v16.0.0)、expect、cloc、time、editorconfig-checker、textlint (preset-ja-technical-writing、preset-ja-spacing)、pwsh (PowerShell)
-- **リポジトリ操作 CLI**: Git 2.56.0 (OL8/9/10 共通)、gh (GitHub CLI)、glab (GitLab CLI)
+- **リポジトリ操作 CLI**: Git 2.56.1 (OL8/9/10 共通)、gh (GitHub CLI)、glab (GitLab CLI)
 
 ### パッケージ管理
 
@@ -123,7 +123,7 @@ ssh-keygen -R "[127.0.0.1]:40822"
 - **Python**: pip (システムとユーザー両方利用可能)
 - **Java**: OpenJDK 21 が既定値
 - **.NET**: SDK 10
-- **Go**: 公式バイナリ 1.27.4 (`/usr/local/go`、`GOTOOLCHAIN=local`)
+- **Go**: 公式バイナリ 1.27.5 (`/usr/local/go`、`GOTOOLCHAIN=local`)
 
 ### カスタムインストール処理
 
@@ -133,6 +133,8 @@ ssh-keygen -R "[127.0.0.1]:40822"
 - Go: `src/install-go.sh` で公式バイナリを `/usr/local/go` に導入し、`go`・`gofmt` を `/usr/local/bin` にリンクします。`$GOROOT/go.env` の `GOTOOLCHAIN` を `local` に変更し、別ツールチェーンの自動ダウンロードを止めます (環境変数と `go env -w` で上書き可能)。WSL rootfs の 2 GiB 上限に備え、Go 自身の `*_test.go`、`testdata`、`test/` を除去します。Git の再ビルドを避けるため、Dockerfile では Git より後のレイヤーに置きます。
 - Go 更新時はインストーラーのバージョン・SHA256、GitHub Actions の事前ダウンロード設定、`tests/verify-go.sh` の期待バージョン、Dockerfile のコメント、関連ドキュメント・ライセンス通知を揃えて更新し、3 OS の一時コンテナ内で `bash tests/verify-go.sh` を root として実行します。
 - Doxygen: 公式ソースから 1.17.0 をビルドします (下記 admonition を参照)。更新時は Dockerfile、GitHub Actions の事前ダウンロード設定とバージョン検証、README、THIRD_PARTY_LICENSES.md、`src/NOTICE` を揃えて更新します。
+- Python パッケージ: 直接指定するものは、イメージを作るたびに変わらないよう Dockerfile でバージョンを固定します。`certifi` だけは、CA の更新 (信頼の取り消しを含む) を再ビルドで取り込めるよう、下限だけを指定します。CI は固定したバージョンを確認するため、更新時は Dockerfile と `.github/workflows/build-and-publish.yml` の期待バージョンを揃えます。
+- 組で更新するもの: pandoc-crossref は対応する Pandoc のバージョンが決まっているため、Pandoc と同時に更新します。Puppeteer と `puppeteer-core` は同じバージョンにし、Chrome for Testing は Puppeteer が対応する系列から選びます。Mermaid CLI は対応する Puppeteer の系列を `peerDependencies` で指定しているため、範囲内かどうかを確かめます。
 - レイヤー構成: Dockerfile は、ビルドに時間がかかり変更の少ないもの (dnf、clang-format、Doxygen、Git) を上に、更新頻度が高く短時間で済むもの (npm、pip、個別ツール) を下に置き、ツールごとに RUN を分けます。あるレイヤーを変更すると、それより下だけが再ビルドされます。ツールの追加・更新は該当する RUN だけを編集し、一時ファイルの削除と `compact-image.py` の実行は、ファイルを作成した RUN と同じ RUN で行います。`ARG` は宣言より下のすべての RUN のキャッシュキーに含まれるため、使う RUN の直前で宣言します。ビルドごとに変わる `container-release` と、更新の多い README・ラベルは末尾に置きます。
 - 外部パッケージの取得: 各 RUN は `src/download-lib.sh` を bind mount して source し、`download_required` で `src/packages/` の事前ダウンロード分、なければ URL から取得します。
 - bind mount とキャッシュ: bind mount したファイルの変更は、podman 4.9 ではキャッシュを無効化しません。そのため、イメージの内容を左右するファイル (`compact-image.py`、`install-git.sh`、`install-go.sh`、`packages/man-pages-ja-auto-installer.sh`、`fonts/`、`keys/`) は `COPY` で配置し、変更時に該当レイヤー以降を再ビルドします。`compact-image.py` はすべてのレイヤーで使うため、変更すると全体が再ビルドされます。bind mount は、取得の補助だけを行う `dnf-retry.sh`・`download-lib.sh` と、URL から取得するものと同じファイルを置く `src/packages/` の事前ダウンロードに限ります。これらの変更では再ビルドは起きません。

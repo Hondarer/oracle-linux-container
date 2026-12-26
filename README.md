@@ -104,7 +104,7 @@ podman pull hondarer/oracle-linux-10-dev:latest
 | Java (OpenJDK) | 21 | 21 | 21 |
 | .NET SDK | 10 | 10 | 10 |
 | Python | 3.12 | 3.12 | 3.12 |
-| Go | 1.27.4 | 1.27.4 | 1.27.4 |
+| Go | 1.27.5 | 1.27.5 | 1.27.5 |
 | C/C++ (GCC) | 8 | 11 | 14 |
 
 OL9 は `/usr/local/bin` の `python`、`python3`、`pip`、`pip3` で開発用の Python 3.12 を優先します。OS 用の `/usr/bin/python3` は 3.9 を維持します。
@@ -113,7 +113,7 @@ Go は公式バイナリを `/usr/local/go` に導入し、3 OS でバージョ�
 
 <!-- dockerhub:exclude:start -->
 
-Go の更新時は `src/install-go.sh` のバージョン・SHA256、`.github/workflows/build-and-publish.yml` の事前ダウンロード設定、`tests/verify-go.sh` の期待バージョン、Dockerfile のコメント、関連ドキュメント・ライセンス通知を更新して、各 OS のイメージを再ビルドします。ビルド時は `src/packages/go1.27.4.linux-amd64.tar.gz` をキャッシュとして利用でき、キャッシュにも SHA256 検証を適用します。
+Go の更新時は `src/install-go.sh` のバージョン・SHA256、`.github/workflows/build-and-publish.yml` の事前ダウンロード設定、`tests/verify-go.sh` の期待バージョン、Dockerfile のコメント、関連ドキュメント・ライセンス通知を更新して、各 OS のイメージを再ビルドします。ビルド時は `src/packages/go1.27.5.linux-amd64.tar.gz` をキャッシュとして利用でき、キャッシュにも SHA256 検証を適用します。
 
 <!-- dockerhub:exclude:end -->
 
@@ -121,27 +121,27 @@ eMudhra 証明書問題への対応として、OS の CA パッケージ、pip �
 
 ### Node.js パッケージマネージャー支援
 
-- **@antfu/ni** (v30.5.0)
-- **pnpm** (v12.5.1)
+- **@antfu/ni** (v30.6.0)
+- **pnpm** (v12.30.1)
 
 ### ドキュメント・図版生成
 
 - **Doxygen** (v1.17.0) + doxybook2 (v1.6.1)
-- **PlantUML** (v1.2026.8)
-- **Pandoc** (v3.11) + pandoc-crossref (v0.3.25a)
+- **PlantUML** (v1.2026.10)
+- **Pandoc** (v3.15) + pandoc-crossref (v0.3.27)
 - **Marp CLI** (v4.5.1)
 - **Mermaid CLI** (`mmdc`, v11.17.0)
 - **Widdershins** (v4.0.1)
-- **MkDocs** (v1.6.1)、**mkdocs-material** (v9.7.7)
+- **MkDocs** (v1.6.1)、**mkdocs-material** (v9.8.3)
 - **markdown-callouts** (v0.4.0)、**mkdocs-awesome-nav** (v3.3.0)
-- **MarkItDown** (`markitdown[all]`、全オプション依存を含めてグローバル導入、バージョン固定なし)
+- **MarkItDown** (`markitdown[all]`、全オプション依存を含めてグローバル導入、v0.1.10)
 - MkDocs 関連パッケージは既定の Python にグローバル導入します。**pymdown-extensions** と **watchdog** は推移的依存として導入します。
-- **Puppeteer** / **puppeteer-core** (v25.11.0)
+- **Puppeteer** / **puppeteer-core** (v25.19.0)
 - **MiniSearch** (v7.2.0)
-- **@plantuml/core** (v1.2026.8)
-- **sharp** (v0.35.4)
+- **@plantuml/core** (v1.2026.10)
+- **sharp** (v0.35.6)
 - **minimist** (v1.2.8)
-- **Chrome for Testing** (v153.0.8010.36)
+- **Chrome for Testing** (v158.0.8127.107)
 - **Inkscape** (v1.4.4)
 
 <!-- dockerhub:exclude:start -->
@@ -172,33 +172,33 @@ eMudhra 証明書問題への対応として、OS の CA パッケージ、pip �
 ### ユーティリティ
 
 - **jq**、**tree**、**rsync**、**time**、**ripgrep** (`rg`、v16.0.0、OL8/9/10 共通)
-- **clang-format**、**git-clang-format** (LLVM 23.1.1)
+- **clang-format**、**git-clang-format** (LLVM 23.1.7)
 - **libclang** (v18.1.1、PyPI。Clang Python Bindings `clang.cindex` と同梱の libclang 共有ライブラリを既定の Python へ導入)
-- **expect**、**nkf**、**cloc** (v2.10)
+- **expect**、**nkf**、**cloc** (v2.12)
 - **editorconfig-checker** (v3.7.0)
-- **gcovr** (C/C++ カバレッジレポートツール)
+- **gcovr** (v8.9、C/C++ カバレッジレポートツール)
 - **yamllint** (v1.38.0、YAML 構文・スタイルチェッカー)
-- **pytest** / **pytest-cov** (Python テストフレームワーク・カバレッジ計測)
-- **hjson** (Human JSON パーサー)
+- **pytest** (v9.2.0) / **pytest-cov** (v7.1.0) (Python テストフレームワーク・カバレッジ計測)
+- **hjson** (v3.1.0、Human JSON パーサー)
 - **textlint** (v15.8.0)、**textlint-rule-preset-ja-technical-writing** (v12.0.2)、**textlint-rule-preset-ja-spacing** (v3.0.3)
 - **bubblewrap** (bwrap)
 - **ffmpeg** (RPM Fusion free。OL9 は安定版 Oracle EPEL の **ffmpeg-free**)
-- **git** (v2.56.0、OL8/9/10 共通)、**curl**、**wget**
-- **pwsh** (v7.6.6、PowerShell)
-- **Podman**、**podman-compose**、Docker 互換の **docker** コマンド
+- **git** (v2.56.1、OL8/9/10 共通)、**curl**、**wget**
+- **pwsh** (v7.6.11、PowerShell)
+- **Podman**、**podman-compose** (v1.6.0)、Docker 互換の **docker** コマンド
 
 意図しないホスト名の書き換えを防ぐため、`hostname` コマンドは含めていません。ホスト名の確認には `uname -n` を使用してください。
 
 ### リポジトリ操作 CLI
 
-- **gh** (v2.103.2) — GitHub CLI
-- **glab** (v1.118.0) — GitLab CLI
+- **gh** (v2.108.0) — GitHub CLI
+- **glab** (v1.140.0) — GitLab CLI
 
-Git は公式ソースから `/usr/local` に導入しています。Bash 補完と man ページも 2.56.0 に揃え、通常のログインと `sudo git` の両方でこのバージョンを使用します。システム設定ファイルは `/etc/gitconfig`、ユーザー設定は従来どおり `~/.gitconfig` です。PCRE2 対応 (`git grep -P`) と gettext によるメッセージの国際化を有効にしています。公式配布には日本語メッセージの翻訳が含まれないため、既定の日本語ロケールでは Git のメッセージは英語になります。
+Git は公式ソースから `/usr/local` に導入しています。Bash 補完と man ページも 2.56.1 に揃え、通常のログインと `sudo git` の両方でこのバージョンを使用します。システム設定ファイルは `/etc/gitconfig`、ユーザー設定は従来どおり `~/.gitconfig` です。PCRE2 対応 (`git grep -P`) と gettext によるメッセージの国際化を有効にしています。公式配布には日本語メッセージの翻訳が含まれないため、既定の日本語ロケールでは Git のメッセージは英語になります。
 
 <!-- dockerhub:exclude:start -->
 
-Git の更新時は `src/install-git.sh` のバージョン・ソースと man ページの SHA256、`.github/workflows/build-and-publish.yml` の事前ダウンロード設定、`tests/verify-git.sh` の期待バージョン、関連ドキュメント・ライセンス通知を更新して、各 OS のイメージを再ビルドします。`dnf update` は `/usr/local` の Git を更新しません。ビルド時は `src/packages/git-2.56.0.tar.xz` と `src/packages/git-manpages-2.56.0.tar.xz` をキャッシュとして利用でき、キャッシュにも SHA256 検証を適用します。
+Git の更新時は `src/install-git.sh` のバージョン・ソースと man ページの SHA256、`.github/workflows/build-and-publish.yml` の事前ダウンロード設定、`tests/verify-git.sh` の期待バージョン、関連ドキュメント・ライセンス通知を更新して、各 OS のイメージを再ビルドします。`dnf update` は `/usr/local` の Git を更新しません。ビルド時は `src/packages/git-2.56.1.tar.xz` と `src/packages/git-manpages-2.56.1.tar.xz` をキャッシュとして利用でき、キャッシュにも SHA256 検証を適用します。
 
 <!-- dockerhub:exclude:end -->
 
@@ -304,7 +304,7 @@ mmdc -i diagram.mmd -o diagram.svg \
 
 ### Chrome for Testing と Puppeteer
 
-Chrome for Testing は `/opt/chrome-for-testing/153.0.8010.36/` に配置され、`chrome` コマンドで利用できます。
+Chrome for Testing は `/opt/chrome-for-testing/158.0.8127.107/` に配置され、`chrome` コマンドで利用できます。
 
 ```bash
 chrome --version

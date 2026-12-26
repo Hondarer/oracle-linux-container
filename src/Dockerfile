@@ -287,12 +287,12 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
 # ロケールを設定
 ENV LANG=ja_JP.UTF-8
 
-# clang-format (LLVM 23.1.1 ソースビルド)
+# clang-format (LLVM 23.1.7 ソースビルド)
 # ビルド時間が最も長いため、dnf の直後に置いて他ツールの更新から切り離す。
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
-    LLVM_VER="23.1.1" && \
+    LLVM_VER="23.1.7" && \
     LLVM_TARBALL="llvm-project-${LLVM_VER}.src.tar.xz" && \
     cd /tmp && \
     download_required "llvm-project" "/tmp/${LLVM_TARBALL}" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/${LLVM_TARBALL}" "${LLVM_TARBALL}" && \
@@ -352,7 +352,7 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     rm -f /tmp/doxygen-1.17.0.src.tar.gz /tmp/flex-2.6.3.tar.gz && \
     python -B /tmp/compact-image.py packages
 
-# Git 2.56.0 (OL8/9/10 共通のソースビルド、補完・man ページを含む)
+# Git 2.56.1 (OL8/9/10 共通のソースビルド、補完・man ページを含む)
 # COPY によりインストーラー変更時にビルドキャッシュを無効化する。
 COPY install-git.sh /tmp/install-git.sh
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
@@ -362,16 +362,16 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
 
 # Node.js のグローバルパッケージ
 RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --global --prefix /usr/local \
-        @antfu/ni@30.5.0 \
-        pnpm@12.5.1 \
+        @antfu/ni@30.6.0 \
+        pnpm@12.30.1 \
         @marp-team/marp-cli@4.5.1 \
         @mermaid-js/mermaid-cli@11.17.0 \
         widdershins@4.0.1 \
-        puppeteer@25.11.0 \
-        puppeteer-core@25.11.0 \
+        puppeteer@25.19.0 \
+        puppeteer-core@25.19.0 \
         minisearch@7.2.0 \
-        @plantuml/core@1.2026.8 \
-        sharp@0.35.4 \
+        @plantuml/core@1.2026.10 \
+        sharp@0.35.6 \
         minimist@1.2.8 \
         textlint@15.8.0 \
         textlint-rule-preset-ja-technical-writing@12.0.2 \
@@ -407,29 +407,31 @@ COPY security/emudhra-roots.pem /usr/local/share/oracle-linux-dev-container/emud
 # ドキュメント生成・変換の依存と libclang を、既定の Python へグローバル導入します。
 # pymdown-extensions と watchdog は推移的依存として導入します。
 # libclang は Clang Python Bindings (clang.cindex) と同梱の libclang.so を導入します。
+# 直接指定するパッケージは、イメージを作るたびに変わらないようバージョンを固定する。
+# certifi だけは、CA の更新 (信頼の取り消しを含む) を再ビルドで取り込めるよう、下限だけを指定する。
 # pip は独自の certifi を同梱するため、OS 更新とは別に対策版へ更新する。
 # 更新済み OS ストアの curl と公開 SHA256 で bootstrap する。
 # ensurepip の参照先にも配置し、新規 venv が古い pip を導入することを防ぐ。
 RUN PYTHON_WHEEL_DIR="$(python -c 'import sysconfig; print(sysconfig.get_config_var("WHEEL_PKG_DIR"))')" && \
     case "${PYTHON_WHEEL_DIR}" in /usr/share/python3.12-wheels|/usr/share/python3-wheels) ;; *) exit 1 ;; esac && \
     mkdir -p "${PYTHON_WHEEL_DIR}" && \
-    curl -fL 'https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl' \
-        -o "${PYTHON_WHEEL_DIR}/pip-26.2.2-py3-none-any.whl" && \
-    echo "fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70  ${PYTHON_WHEEL_DIR}/pip-26.2.2-py3-none-any.whl" | sha256sum -c - && \
-    python -m pip install --no-index --no-cache-dir --upgrade "${PYTHON_WHEEL_DIR}/pip-26.2.2-py3-none-any.whl" && \
+    curl -fL 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl' \
+        -o "${PYTHON_WHEEL_DIR}/pip-26.3.1-py3-none-any.whl" && \
+    echo "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb  ${PYTHON_WHEEL_DIR}/pip-26.3.1-py3-none-any.whl" | sha256sum -c - && \
+    python -m pip install --no-index --no-cache-dir --upgrade "${PYTHON_WHEEL_DIR}/pip-26.3.1-py3-none-any.whl" && \
     python -m pip install --no-cache-dir \
         'certifi>=2026.10.19' \
-        gcovr \
-        hjson \
+        gcovr==8.9 \
+        hjson==3.1.0 \
         libclang==18.1.1 \
-        "markitdown[all]" \
+        "markitdown[all]==0.1.10" \
         mkdocs==1.6.1 \
-        mkdocs-material==9.7.7 \
+        mkdocs-material==9.8.3 \
         markdown-callouts==0.4.0 \
         mkdocs-awesome-nav==3.3.0 \
-        podman-compose \
-        pytest \
-        pytest-cov \
+        podman-compose==1.6.0 \
+        pytest==9.2.0 \
+        pytest-cov==7.1.0 \
         yamllint==1.38.0 && \
     python -c 'import clang.cindex; from importlib.metadata import version; assert version("libclang") == "18.1.1"; index = clang.cindex.Index.create(); tu = index.parse("probe.c", unsaved_files=[("probe.c", "int probe(void) { return 1; }\n")]); assert [c.spelling for c in tu.cursor.get_children()] == ["probe"]; assert not any(d.severity >= clang.cindex.Diagnostic.Error for d in tu.diagnostics)' && \
     python -B /usr/local/libexec/ca_distrust.py && \
@@ -447,11 +449,11 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
     cd /tmp && \
-    download_required "man-pages-ja" "/tmp/man-pages-ja-20260115.tar.gz" "https://github.com/linux-jm/manual/releases/download/v20260115/man-pages-ja-20260115.tar.gz" "man-pages-ja-20260115.tar.gz" && \
-    tar xzf man-pages-ja-20260115.tar.gz && \
-    cd man-pages-ja-20260115 && \
+    download_required "man-pages-ja" "/tmp/man-pages-ja-20261216.tar.gz" "https://github.com/linux-jm/manual/releases/download/v20261216/man-pages-ja-20261216.tar.gz" "man-pages-ja-20261216.tar.gz" && \
+    tar xzf man-pages-ja-20261216.tar.gz && \
+    cd man-pages-ja-20261216 && \
     sh /tmp/man-pages-ja-auto-installer.sh && \
-    cd /tmp && rm -rf man-pages-ja-20260115 man-pages-ja-20260115.tar.gz man-pages-ja-auto-installer.sh
+    cd /tmp && rm -rf man-pages-ja-20261216 man-pages-ja-20261216.tar.gz man-pages-ja-auto-installer.sh
 
 # doxybook2 (バージョン依存バイナリ)
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
@@ -468,9 +470,9 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
     cd /tmp && \
-    download_required "pandoc" "/tmp/pandoc-3.11-linux-amd64.tar.gz" "https://github.com/jgm/pandoc/releases/download/3.11/pandoc-3.11-linux-amd64.tar.gz" "pandoc-3.11-linux-amd64.tar.gz" && \
-    tar xfz pandoc-3.11-linux-amd64.tar.gz && \
-    BASE="pandoc-3.11" && \
+    download_required "pandoc" "/tmp/pandoc-3.15-linux-amd64.tar.gz" "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-linux-amd64.tar.gz" "pandoc-3.15-linux-amd64.tar.gz" && \
+    tar xfz pandoc-3.15-linux-amd64.tar.gz && \
+    BASE="pandoc-3.15" && \
     install -d /usr/local/bin /usr/local/share/man/man1 && \
     install -m 0755 "$BASE/bin/pandoc" /usr/local/bin/pandoc && \
     ln -s /usr/local/bin/pandoc /usr/local/bin/pandoc-server && \
@@ -480,25 +482,25 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     install -m 0644 "$BASE/share/man/man1/pandoc-lua.1.gz" /usr/local/share/man/man1/pandoc-lua.1.gz && \
     rm -rf "$BASE" && \
     # pandoc-crossref
-    download_required "pandoc-crossref" "/tmp/pandoc-crossref-0.3.25a-Linux-X64.tar.xz" "https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.25a/pandoc-crossref-Linux-X64.tar.xz" "pandoc-crossref-0.3.25a-Linux-X64.tar.xz" && \
-    tar xfJ pandoc-crossref-0.3.25a-Linux-X64.tar.xz && \
+    download_required "pandoc-crossref" "/tmp/pandoc-crossref-0.3.27-Linux-X64.tar.xz" "https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.27/pandoc-crossref-Linux-X64.tar.xz" "pandoc-crossref-0.3.27-Linux-X64.tar.xz" && \
+    tar xfJ pandoc-crossref-0.3.27-Linux-X64.tar.xz && \
     gzip -9n pandoc-crossref.1 && \
     install -d /usr/local/bin /usr/local/share/man/man1 && \
     install -m 0755 "pandoc-crossref" /usr/local/bin/pandoc-crossref && \
     install -m 0644 "pandoc-crossref.1.gz" /usr/local/share/man/man1/pandoc-crossref.1.gz && \
     rm -f pandoc-crossref pandoc-crossref.1.gz && \
-    rm -f /tmp/pandoc-3.11-linux-amd64.tar.gz /tmp/pandoc-crossref-0.3.25a-Linux-X64.tar.xz
+    rm -f /tmp/pandoc-3.15-linux-amd64.tar.gz /tmp/pandoc-crossref-0.3.27-Linux-X64.tar.xz
 
 # plantuml
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
     cd /tmp && \
-    download_required "plantuml" "/tmp/plantuml-1.2026.8.jar" "https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar" "plantuml-1.2026.8.jar" && \
-    chown root:root plantuml-1.2026.8.jar && \
-    chmod 0755 plantuml-1.2026.8.jar && \
-    cp plantuml-1.2026.8.jar /usr/local/bin/ && \
-    cd /usr/local/bin && ln -s plantuml-1.2026.8.jar plantuml.jar && \
+    download_required "plantuml" "/tmp/plantuml-1.2026.10.jar" "https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar" "plantuml-1.2026.10.jar" && \
+    chown root:root plantuml-1.2026.10.jar && \
+    chmod 0755 plantuml-1.2026.10.jar && \
+    cp plantuml-1.2026.10.jar /usr/local/bin/ && \
+    cd /usr/local/bin && ln -s plantuml-1.2026.10.jar plantuml.jar && \
     echo '#!/bin/bash' > /usr/local/bin/plantuml && \
     echo 'export LANG=ja_JP.UTF-8' >> /usr/local/bin/plantuml && \
     echo '/usr/bin/java -Djava.io.tmpdir=/var/tmp -Djava.awt.headless=true -jar /usr/local/bin/plantuml.jar -charset UTF-8 "$@"' >> /usr/local/bin/plantuml && \
@@ -506,7 +508,7 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     echo '#!/bin/bash' > /etc/profile.d/plantuml.sh && \
     echo 'export PLANTUML_HOME=/usr/local/bin' >> /etc/profile.d/plantuml.sh && \
     chmod 0644 /etc/profile.d/plantuml.sh && \
-    rm -f /tmp/plantuml-1.2026.8.jar
+    rm -f /tmp/plantuml-1.2026.10.jar
 
 # inkscape
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
@@ -539,24 +541,24 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
     cd /tmp && \
-    download_required "UDEVGothic" "/tmp/UDEVGothic_HSRF_EM_v2.2.0.1.zip" "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.1/UDEVGothic_HSRF_EM_v2.2.0.1.zip" "UDEVGothic_HSRF_EM_v2.2.0.1.zip" && \
-    unzip -q UDEVGothic_HSRF_EM_v2.2.0.1.zip && \
+    download_required "UDEVGothic" "/tmp/UDEVGothic_HSRF_EM_v2.2.0.2.zip" "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.2/UDEVGothic_HSRF_EM_v2.2.0.2.zip" "UDEVGothic_HSRF_EM_v2.2.0.2.zip" && \
+    unzip -q UDEVGothic_HSRF_EM_v2.2.0.2.zip && \
     mkdir -p /usr/share/fonts/udev-gothic && \
-    cp UDEVGothic_HSRF_EM_v2.2.0.1/UDEVGothicHSRFJPDOCEM-Bold.ttf /usr/share/fonts/udev-gothic/ && \
-    cp UDEVGothic_HSRF_EM_v2.2.0.1/UDEVGothicHSRFJPDOCEM-BoldItalic.ttf /usr/share/fonts/udev-gothic/ && \
-    cp UDEVGothic_HSRF_EM_v2.2.0.1/UDEVGothicHSRFJPDOCEM-Italic.ttf /usr/share/fonts/udev-gothic/ && \
-    cp UDEVGothic_HSRF_EM_v2.2.0.1/UDEVGothicHSRFJPDOCEM-Regular.ttf /usr/share/fonts/udev-gothic/ && \
+    cp UDEVGothic_HSRF_EM_v2.2.0.2/UDEVGothicHSRFJPDOCEM-Bold.ttf /usr/share/fonts/udev-gothic/ && \
+    cp UDEVGothic_HSRF_EM_v2.2.0.2/UDEVGothicHSRFJPDOCEM-BoldItalic.ttf /usr/share/fonts/udev-gothic/ && \
+    cp UDEVGothic_HSRF_EM_v2.2.0.2/UDEVGothicHSRFJPDOCEM-Italic.ttf /usr/share/fonts/udev-gothic/ && \
+    cp UDEVGothic_HSRF_EM_v2.2.0.2/UDEVGothicHSRFJPDOCEM-Regular.ttf /usr/share/fonts/udev-gothic/ && \
     chown root:root /usr/share/fonts/udev-gothic/*.ttf && \
     chmod 0644 /usr/share/fonts/udev-gothic/*.ttf && \
     fc-cache -fv > /dev/null 2>&1 && \
-    rm -rf UDEVGothic_HSRF_EM_v2.2.0.1 && \
-    rm -f /tmp/UDEVGothic_HSRF_EM_v2.2.0.1.zip
+    rm -rf UDEVGothic_HSRF_EM_v2.2.0.2 && \
+    rm -f /tmp/UDEVGothic_HSRF_EM_v2.2.0.2.zip
 
 # cloc
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
-    download_required "cloc" "/usr/local/bin/cloc" "https://github.com/AlDanial/cloc/releases/download/v2.10/cloc-2.10.pl" "cloc-2.10.pl" && \
+    download_required "cloc" "/usr/local/bin/cloc" "https://github.com/AlDanial/cloc/releases/download/v2.12/cloc-2.12.pl" "cloc-2.12.pl" && \
     chmod +x /usr/local/bin/cloc
 
 # editorconfig-checker
@@ -601,19 +603,19 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     . /tmp/download-lib.sh && \
     dnf_retry() { bash /tmp/dnf-retry.sh "$@"; } && \
     cd /tmp && \
-    GH_VER="2.103.2" && \
+    GH_VER="2.108.0" && \
     GH_RPM="gh_${GH_VER}_linux_amd64.rpm" && \
     download_required "gh ${GH_VER}" "/tmp/${GH_RPM}" "https://github.com/cli/cli/releases/download/v${GH_VER}/${GH_RPM}" "${GH_RPM}" && \
     dnf_retry install -y "/tmp/${GH_RPM}" && \
     rm -f "/tmp/${GH_RPM}" && \
     # glab (GitLab CLI)
-    GLAB_VER="1.118.0" && \
+    GLAB_VER="1.140.0" && \
     GLAB_RPM="glab_${GLAB_VER}_linux_amd64.rpm" && \
     download_required "glab ${GLAB_VER}" "/tmp/${GLAB_RPM}" "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VER}/downloads/${GLAB_RPM}" "${GLAB_RPM}" && \
     dnf_retry install -y "/tmp/${GLAB_RPM}" && \
     rm -f "/tmp/${GLAB_RPM}" && \
     # pwsh (PowerShell)
-    PWSH_VER="7.6.6" && \
+    PWSH_VER="7.6.11" && \
     PWSH_RPM="powershell-${PWSH_VER}-1.rh.x86_64.rpm" && \
     download_required "pwsh ${PWSH_VER}" "/tmp/${PWSH_RPM}" "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VER}/${PWSH_RPM}" "${PWSH_RPM}" && \
     dnf_retry install -y "/tmp/${PWSH_RPM}" && \
@@ -625,7 +627,7 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     rm -f /var/log/dnf* /var/log/hawkey.log && \
     rm -rf /var/cache/dnf
 
-# Go 1.27.4 (OL8/9/10 共通の公式バイナリ、テスト類を除去、GOTOOLCHAIN=local)
+# Go 1.27.5 (OL8/9/10 共通の公式バイナリ、テスト類を除去、GOTOOLCHAIN=local)
 # Git のソースビルドを再利用できるよう、Git より後のレイヤーに置く。
 COPY install-go.sh /tmp/install-go.sh
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
@@ -639,13 +641,17 @@ RUN echo "Processing manual pages with mandb..."; \
 
 # Chrome for Testing (Marp CLI / Puppeteer)
 # ARG は宣言より下の RUN すべてのキャッシュキーに含まれるため、使用する RUN の直前で宣言する。
-ARG CHROME_FOR_TESTING_VERSION=153.0.8010.36
+# 配布元は SHA256 を公開していないため、この値は取得したファイルから計算した (取得時に、配信元が返す MD5 と一致することを確認)。
+# バージョンを変えるときは、この値も計算し直す。
+ARG CHROME_FOR_TESTING_VERSION=158.0.8127.107
+ARG CHROME_FOR_TESTING_SHA256=6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
     CHROME_ARCHIVE="chrome-linux64-${CHROME_FOR_TESTING_VERSION}.zip" && \
     CHROME_INSTALL_DIR="/opt/chrome-for-testing/${CHROME_FOR_TESTING_VERSION}" && \
     download_required "Chrome for Testing ${CHROME_FOR_TESTING_VERSION}" "/tmp/${CHROME_ARCHIVE}" "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_FOR_TESTING_VERSION}/linux64/chrome-linux64.zip" "${CHROME_ARCHIVE}" && \
+    echo "${CHROME_FOR_TESTING_SHA256}  /tmp/${CHROME_ARCHIVE}" | sha256sum -c - && \
     install -d "${CHROME_INSTALL_DIR}" && \
     unzip -q "/tmp/${CHROME_ARCHIVE}" -d "${CHROME_INSTALL_DIR}" && \
     chown -R root:root /opt/chrome-for-testing && \
