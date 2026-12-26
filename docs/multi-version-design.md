@@ -69,9 +69,9 @@ ARG OL_VERSION
 |------|-----|-----|------|
 | EPEL | `oracle-epel-release-el8` | `oracle-epel-release-el9` | `oracle-epel-release-el10` |
 | リポジトリ | `ol8_codeready_builder`, `ol8_developer_EPEL` | `ol9_codeready_builder`, `ol9_developer_EPEL` | `ol10_codeready_builder` |
-| Node.js | module 24 | module 24 | NodeSource 24.x |
+| Node.js | module 26 | module 26 | AppStream の `nodejs26` |
 | Java | OpenJDK 21 | OpenJDK 21 | OpenJDK 21 |
-| Python | 3.12 | 3.12 | 3.12 |
+| Python | 3.12 | 3.14 | 3.12 |
 | フォント | DejaVu + VLGothic | Google Noto Sans CJK TTC | Google Noto Sans CJK |
 | doxybook2 | `linux-el8-x64` | `linux-el9-x64` | `linux-el10-x64` |
 | OL8互換ライブラリ | あり | 不要 | 不要 |
@@ -80,7 +80,7 @@ ARG OL_VERSION
 
 **alternatives 設定**:
 
-Java と Python のコマンドはバージョンに応じて設定します。OL9 は `/usr/local/bin` の `python`、`python3`、`pip`、`pip3` を Python 3.12 に向け、OS 用の `/usr/bin/python3` (3.9) を保持します。
+Java、Python、Node.js のコマンドはバージョンに応じて設定します。OL9 は `/usr/local/bin` の `python`、`python3`、`pip`、`pip3` を Python 3.14 に向け、OS 用の `/usr/bin/python3` (3.9) を保持します。OL10 は `node`、`npm`、`npx` を `node-26`、`npm-26`、`npx-26` に向けます。
 
 **doxybook2**:
 
@@ -167,9 +167,9 @@ examples/devcontainer/
 
 | パッケージ | OL8 | OL9 | OL10 |
 |-----------|-----|-----|------|
-| Node.js | module 24 | module 24 | NodeSource 24.x |
+| Node.js | module 26 | module 26 | AppStream の `nodejs26` |
 | Java | 21 | 21 | 21 |
-| Python | 3.12 | 3.12 | 3.12 |
+| Python | 3.12 | 3.14 | 3.12 |
 | GCC | 8 | 11 | 14 |
 | Noto CJK | なし | TTC | あり |
 | doxybook2 | el8 | el9 | el10 |

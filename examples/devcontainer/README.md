@@ -24,7 +24,7 @@ cp -r /path/to/oracle-linux-container/examples/devcontainer/ol8 .devcontainer
 
 ## 含まれる開発ツール
 
-- **言語ランタイム**: Node.js 24、Java 21、.NET 10、Python 3.12
+- **言語ランタイム**: Node.js 26、Java 21、.NET 10、Python 3.12 (OL9 は 3.14)
 - **ビルドツール**: GCC、CMake、Make、automake
 - **ドキュメント**: Doxygen、PlantUML、Pandoc
 - **テスト**: Jest、JUnit、pytest、xUnit

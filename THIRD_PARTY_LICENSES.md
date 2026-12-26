@@ -13,7 +13,7 @@
 ## プログラミング言語とランタイム
 
 ### Node.js
-- **バージョン**: 24 (OL8/9/10)
+- **バージョン**: 26 (OL8/9/10)
 - **ライセンス**: MIT License
 - **URL**: https://nodejs.org/
 - **説明**: JavaScript/TypeScript ランタイム環境
@@ -43,7 +43,7 @@
 - **説明**: .NET 開発環境
 
 ### Python
-- **バージョン**: 3.12 (OL8 / OL9 / OL10)
+- **バージョン**: 3.12 (OL8 / OL10) / 3.14 (OL9)
 - **ライセンス**: PSF License (Python Software Foundation License)
 - **URL**: https://www.python.org/
 - **説明**: Python プログラミング言語
@@ -145,7 +145,7 @@
 - **説明**: Markdown からスライド、PDF、PPTX、画像を生成するツール
 
 ### Mermaid CLI
-- **バージョン**: 11.17.0
+- **バージョン**: 12.2.0
 - **ライセンス**: MIT License
 - **URL**: https://github.com/mermaid-js/mermaid-cli
 - **説明**: Mermaid 図を SVG、PNG、PDF へ変換する CLI
@@ -187,19 +187,19 @@
 - **説明**: コマンドライン引数の解析
 
 ### textlint
-- **バージョン**: 15.8.0
+- **バージョン**: 16.1.4
 - **ライセンス**: MIT License
 - **URL**: https://github.com/textlint/textlint
 - **説明**: 自然言語テキスト (Markdown 等) のための pluggable lint ツール
 
 ### textlint-rule-preset-ja-technical-writing
-- **バージョン**: 12.0.2
+- **バージョン**: 12.1.0
 - **ライセンス**: MIT License
 - **URL**: https://github.com/textlint-ja/textlint-rule-preset-ja-technical-writing
 - **説明**: 技術文書向けの textlint ルールプリセット
 
 ### textlint-rule-preset-ja-spacing
-- **バージョン**: 3.0.3
+- **バージョン**: 3.1.0
 - **ライセンス**: MIT License
 - **URL**: https://github.com/textlint-ja/textlint-rule-preset-ja-spacing
 - **説明**: 半角/全角スペースの表記を扱う textlint ルールプリセット
@@ -344,7 +344,7 @@
 - **説明**: ソースコードの行数計測ツール
 
 ### editorconfig-checker
-- **バージョン**: 3.7.0
+- **バージョン**: 4.1.0
 - **ライセンス**: MIT License
 - **URL**: https://github.com/editorconfig-checker/editorconfig-checker
 - **説明**: `.editorconfig` 違反 (インデント、改行コード、末尾空白等) を検出するチェッカー

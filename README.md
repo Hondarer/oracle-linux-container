@@ -100,14 +100,16 @@ podman pull hondarer/oracle-linux-10-dev:latest
 
 | ツール | OL8 | OL9 | OL10 |
 |--------|-----|-----|------|
-| Node.js | 24 | 24 | 24 |
+| Node.js | 26 | 26 | 26 |
 | Java (OpenJDK) | 21 | 21 | 21 |
 | .NET SDK | 10 | 10 | 10 |
-| Python | 3.12 | 3.12 | 3.12 |
+| Python | 3.12 | 3.14 | 3.12 |
 | Go | 1.27.5 | 1.27.5 | 1.27.5 |
 | C/C++ (GCC) | 8 | 11 | 14 |
 
-OL9 は `/usr/local/bin` の `python`、`python3`、`pip`、`pip3` で開発用の Python 3.12 を優先します。OS 用の `/usr/bin/python3` は 3.9 を維持します。
+OL9 は `/usr/local/bin` の `python`、`python3`、`pip`、`pip3` で開発用の Python 3.14 を優先します。OS 用の `/usr/bin/python3` は 3.9 を維持します。OL9 だけバージョンが異なるのは、OL9 の Python 3.12 の提供が 2027 年 4 月に終わるためです。
+
+Node.js は 3 OS とも Oracle Linux のリポジトリから導入します。OL8 と OL9 は DNF モジュール `nodejs:26`、OL10 は `nodejs26` パッケージで、どの OS でも `node`、`npm`、`npx` の名前で使えます。
 
 Go は公式バイナリを `/usr/local/go` に導入し、3 OS でバージョンを揃えています。`go` と `gofmt` は `/usr/local/bin` から実行でき、`go install` の導入先 `~/go/bin` はログインシェルの `PATH` に含まれます。`/usr/local/go/go.env` で `GOTOOLCHAIN=local` を既定にしているため、`go.mod` がより新しい Go を要求しても別のツールチェーンは自動ダウンロードされず、エラーになります。自動取得が必要な場合は、`GOTOOLCHAIN=auto` を環境変数か `go env -w` で指定してください。イメージサイズを抑えるため、Go 自身のテスト (`*_test.go`、`testdata`、`test/`) は除去しています。利用者のコードの `go test` や `-race` には影響しませんが、`go test std` は実行できません。
 
@@ -130,7 +132,7 @@ eMudhra 証明書問題への対応として、OS の CA パッケージ、pip �
 - **PlantUML** (v1.2026.10)
 - **Pandoc** (v3.15) + pandoc-crossref (v0.3.27)
 - **Marp CLI** (v4.5.1)
-- **Mermaid CLI** (`mmdc`, v11.17.0)
+- **Mermaid CLI** (`mmdc`, v12.2.0)
 - **Widdershins** (v4.0.1)
 - **MkDocs** (v1.6.1)、**mkdocs-material** (v9.8.3)
 - **markdown-callouts** (v0.4.0)、**mkdocs-awesome-nav** (v3.3.0)
@@ -175,12 +177,12 @@ eMudhra 証明書問題への対応として、OS の CA パッケージ、pip �
 - **clang-format**、**git-clang-format** (LLVM 23.1.7)
 - **libclang** (v18.1.1、PyPI。Clang Python Bindings `clang.cindex` と同梱の libclang 共有ライブラリを既定の Python へ導入)
 - **expect**、**nkf**、**cloc** (v2.12)
-- **editorconfig-checker** (v3.7.0)
+- **editorconfig-checker** (v4.1.0)
 - **gcovr** (v8.9、C/C++ カバレッジレポートツール)
 - **yamllint** (v1.38.0、YAML 構文・スタイルチェッカー)
 - **pytest** (v9.2.0) / **pytest-cov** (v7.1.0) (Python テストフレームワーク・カバレッジ計測)
 - **hjson** (v3.1.0、Human JSON パーサー)
-- **textlint** (v15.8.0)、**textlint-rule-preset-ja-technical-writing** (v12.0.2)、**textlint-rule-preset-ja-spacing** (v3.0.3)
+- **textlint** (v16.1.4)、**textlint-rule-preset-ja-technical-writing** (v12.1.0)、**textlint-rule-preset-ja-spacing** (v3.1.0)
 - **bubblewrap** (bwrap)
 - **ffmpeg** (RPM Fusion free。OL9 は安定版 Oracle EPEL の **ffmpeg-free**)
 - **git** (v2.56.1、OL8/9/10 共通)、**curl**、**wget**
@@ -564,9 +566,9 @@ systemctl --user status podman.socket
 
 - **Oracle Linux 8/9/10**: GPL-2.0
 - **OpenJDK 21**: GPL-2.0 with Classpath Exception
-- **Node.js 24**: MIT License
+- **Node.js 26**: MIT License
 - **.NET 10**: MIT License
-- **Python 3.12**: PSF License
+- **Python 3.12 / 3.14**: PSF License
 - **GCC 8/11/14**: GPL-3.0-or-later
 - **Doxygen**: GPL-2.0
 - **PlantUML**: GPL-3.0+

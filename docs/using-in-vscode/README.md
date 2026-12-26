@@ -101,10 +101,10 @@ VS Code の起動後、次の手順を実施します。
 
 ```bash
 # バージョン確認
-node --version    # Node.js 24
+node --version    # Node.js 26
 java -version     # OpenJDK 21
 dotnet --version  # .NET 10.0
-python --version  # Python 3.12
+python --version  # Python 3.12 (OL9 は 3.14)
 git --version     # Git 2.56.1 (OL8/9/10 共通)
 
 # ドキュメント生成ツール

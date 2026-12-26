@@ -84,12 +84,10 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
     test -x /usr/bin/newgidmap && \
     chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap && \
     touch /etc/containers/nodocker && \
-    # Node.js 24: OL8/OL9 はモジュールを有効化し、OL10 は NodeSource リポジトリを使用します。
-    # (OL10 は RHEL 10 ベースであり、DNF モジュールシステムが廃止されているため利用できません)
+    # Node.js 26: OL8/OL9 はモジュールを有効化します。
+    # OL10 は DNF モジュールが廃止されているため、AppStream の nodejs26 を導入し、後で alternatives を設定します。
     if [ "${OL_VERSION}" = "8" ] || [ "${OL_VERSION}" = "9" ]; then \
-        dnf_retry module -y enable nodejs:24; \
-    else \
-        curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -; \
+        dnf_retry module -y enable nodejs:26; \
     fi && \
     dnf_retry install -y \
         adwaita-cursor-theme \
@@ -151,8 +149,6 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
         ninja-build \
         nkf \
         nmap-ncat \
-        nodejs \
-        npm \
         openssh \
         openssh-clients \
         openssh-server \
@@ -198,6 +194,8 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
             "platform-python" \
             "python3-libs" \
             "python3.12-pip" \
+            "nodejs" \
+            "npm" \
             "llvm-compat-libs" \
             "libmodman" \
             "libsoup" \
@@ -209,13 +207,17 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
         elif [ "${OL_VERSION}" = "9" ]; then echo \
             "java-21-openjdk java-21-openjdk-devel" \
             "python3-pip" \
-            "python3.12-pip" \
+            "python3.14-pip" \
+            "nodejs" \
+            "npm" \
             "python-unversioned-command" \
             "perl-FindBin" \
             "google-noto-sans-cjk-ttc-fonts"; \
         else echo \
             "java-21-openjdk java-21-openjdk-devel" \
             "python3-pip" \
+            "nodejs26" \
+            "nodejs26-npm" \
             "perl-FindBin" \
             "google-noto-sans-cjk-fonts"; \
         fi) && \
@@ -247,18 +249,26 @@ RUN --mount=type=bind,source=dnf-retry.sh,target=/tmp/dnf-retry.sh,readonly \
         update-alternatives --install /usr/bin/pip pip /usr/bin/pip3.12 2; \
     elif [ "${OL_VERSION}" = "9" ]; then \
         alternatives --set java $(alternatives --display java 2>/dev/null | grep -E '^/.*java-21-openjdk.*/bin/java( |$)' | head -1 | awk '{print $1}') && \
-        # OS 用の /usr/bin/python3 (3.9) を保持し、開発用コマンドは 3.12 を優先します。
-        ln -s /usr/bin/python3.12 /usr/local/bin/python && \
-        ln -s /usr/bin/python3.12 /usr/local/bin/python3 && \
-        ln -s /usr/bin/pip3.12 /usr/local/bin/pip && \
-        ln -s /usr/bin/pip3.12 /usr/local/bin/pip3; \
+        # OS 用の /usr/bin/python3 (3.9) を保持し、開発用コマンドは 3.14 を優先します。
+        ln -s /usr/bin/python3.14 /usr/local/bin/python && \
+        ln -s /usr/bin/python3.14 /usr/local/bin/python3 && \
+        ln -s /usr/bin/pip3.14 /usr/local/bin/pip && \
+        ln -s /usr/bin/pip3.14 /usr/local/bin/pip3; \
     else \
         alternatives --install /usr/bin/python python /usr/bin/python3 1 && \
-        alternatives --install /usr/bin/pip pip /usr/bin/pip3 1; \
+        alternatives --install /usr/bin/pip pip /usr/bin/pip3 1 && \
+        # nodejs26 のコマンド名は node-26、npm-26、npx-26 のため、OL8/OL9 と同じ名前で使えるようにします。
+        alternatives --install /usr/bin/node node /usr/bin/node-26 26 \
+            --slave /usr/bin/npm npm /usr/bin/npm-26 \
+            --slave /usr/bin/npx npx /usr/bin/npx-26; \
     fi && \
     java --version 2>&1 | head -1 | grep -E '^openjdk 21([.[:space:]]|$)' && \
-    python -c 'import sys; assert sys.version_info[:2] == (3, 12)' && \
-    python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)' && \
+    if [ "${OL_VERSION}" = "9" ]; then PYTHON_VER=3.14; else PYTHON_VER=3.12; fi && \
+    python --version | grep -E "^Python ${PYTHON_VER}\." && \
+    python3 --version | grep -E "^Python ${PYTHON_VER}\." && \
+    node --version | grep -E '^v26\.' && \
+    npm --version && \
+    npx --version && \
     if [ "${OL_VERSION}" = "9" ]; then \
         /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 9)'; \
     fi && \
@@ -365,7 +375,7 @@ RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --global --prefix /usr/local \
         @antfu/ni@30.6.0 \
         pnpm@12.30.1 \
         @marp-team/marp-cli@4.5.1 \
-        @mermaid-js/mermaid-cli@11.17.0 \
+        @mermaid-js/mermaid-cli@12.2.0 \
         widdershins@4.0.1 \
         puppeteer@25.19.0 \
         puppeteer-core@25.19.0 \
@@ -373,9 +383,9 @@ RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --global --prefix /usr/local \
         @plantuml/core@1.2026.10 \
         sharp@0.35.6 \
         minimist@1.2.8 \
-        textlint@15.8.0 \
-        textlint-rule-preset-ja-technical-writing@12.0.2 \
-        textlint-rule-preset-ja-spacing@3.0.3 && \
+        textlint@16.1.4 \
+        textlint-rule-preset-ja-technical-writing@12.1.0 \
+        textlint-rule-preset-ja-spacing@3.1.0 && \
     npm cache clean --force && \
     test -d /usr/local/lib/node_modules/@antfu/ni && \
     test -d /usr/local/lib/node_modules/pnpm && \
@@ -413,7 +423,7 @@ COPY security/emudhra-roots.pem /usr/local/share/oracle-linux-dev-container/emud
 # 更新済み OS ストアの curl と公開 SHA256 で bootstrap する。
 # ensurepip の参照先にも配置し、新規 venv が古い pip を導入することを防ぐ。
 RUN PYTHON_WHEEL_DIR="$(python -c 'import sysconfig; print(sysconfig.get_config_var("WHEEL_PKG_DIR"))')" && \
-    case "${PYTHON_WHEEL_DIR}" in /usr/share/python3.12-wheels|/usr/share/python3-wheels) ;; *) exit 1 ;; esac && \
+    case "${PYTHON_WHEEL_DIR}" in /usr/share/python3.12-wheels|/usr/share/python3.14-wheels|/usr/share/python3-wheels) ;; *) exit 1 ;; esac && \
     mkdir -p "${PYTHON_WHEEL_DIR}" && \
     curl -fL 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl' \
         -o "${PYTHON_WHEEL_DIR}/pip-26.3.1-py3-none-any.whl" && \
@@ -565,15 +575,14 @@ RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \
     --mount=type=bind,source=download-lib.sh,target=/tmp/download-lib.sh,readonly \
     . /tmp/download-lib.sh && \
-    EC_VER="3.7.0" && \
-    EC_TARBALL_CACHE="ec-linux-amd64-v${EC_VER}.tar.gz" && \
-    EC_TARBALL_DL="ec-linux-amd64.tar.gz" && \
+    EC_VER="4.1.0" && \
+    EC_TARBALL_CACHE="editorconfig-checker-linux-amd64-v${EC_VER}.tar.gz" && \
+    EC_TARBALL_DL="editorconfig-checker-linux-amd64.tar.gz" && \
     cd /tmp && \
     download_required "editorconfig-checker" "/tmp/${EC_TARBALL_DL}" "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${EC_VER}/${EC_TARBALL_DL}" "${EC_TARBALL_CACHE}" && \
-    tar xzf "${EC_TARBALL_DL}" && \
-    install -m 0755 ./bin/ec-linux-amd64 /usr/local/bin/editorconfig-checker && \
-    rm -rf /tmp/bin && \
-    rm -f "/tmp/${EC_TARBALL_DL}"
+    tar xzf "${EC_TARBALL_DL}" editorconfig-checker && \
+    install -m 0755 editorconfig-checker /usr/local/bin/editorconfig-checker && \
+    rm -f editorconfig-checker "/tmp/${EC_TARBALL_DL}"
 
 # ripgrep (rg) - 公式 musl 静的バイナリ (OL8/9/10 共通、必要ファイルのみ配置して容量増を抑える)
 RUN --mount=type=bind,source=packages,target=/tmp/packages,readonly \

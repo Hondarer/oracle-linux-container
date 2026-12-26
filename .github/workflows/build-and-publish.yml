@@ -107,8 +107,8 @@ jobs:
             "https://github.com/AlDanial/cloc/releases/download/v2.12/cloc-2.12.pl"
 
           download_package "editorconfig-checker" \
-            "ec-linux-amd64-v3.7.0.tar.gz" \
-            "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v3.7.0/ec-linux-amd64.tar.gz"
+            "editorconfig-checker-linux-amd64-v4.1.0.tar.gz" \
+            "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v4.1.0/editorconfig-checker-linux-amd64.tar.gz"
 
           download_package "ripgrep 16.0.0" \
             "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz" \
@@ -348,7 +348,20 @@ jobs:
 
           echo "=== Node.js version ==="
           podman exec $CONTAINER_ID node --version
-          test "$(podman exec $CONTAINER_ID node -p 'process.versions.node.split(".")[0]')" = "24"
+          test "$(podman exec $CONTAINER_ID node -p 'process.versions.node.split(".")[0]')" = "26"
+
+          echo "=== Node.js command names and origin ==="
+          podman exec $CONTAINER_ID bash -c '
+            set -eu
+            for command in node npm npx; do
+              test "$(command -v "$command")" = "/usr/bin/$command"
+              echo "$command -> $(readlink -f "/usr/bin/$command")"
+              rpm -qf "$(readlink -f "/usr/bin/$command")"
+              "$command" --version
+            done
+            if rpm -qa | grep -i nodesource; then exit 1; fi
+            test "$(rpm -q --qf "%{VENDOR}" -f "$(readlink -f /usr/bin/node)")" = "Oracle America"
+          '
 
           echo "=== npm version ==="
           podman exec $CONTAINER_ID npm --version
@@ -381,7 +394,7 @@ jobs:
               ;;
             9)
               EXPECTED_JAVA=21
-              EXPECTED_PYTHON=3.12
+              EXPECTED_PYTHON=3.14
               EXPECTED_GCC=11
               ;;
             10)
@@ -425,16 +438,17 @@ jobs:
           echo "=== Development CLI versions ==="
           podman exec $CONTAINER_ID clang-format --version | grep -F 'clang-format version 23.1.7'
           podman exec $CONTAINER_ID cloc --version | grep -Fx '2.12'
-          podman exec $CONTAINER_ID editorconfig-checker --version | grep -F '3.7.0'
+          podman exec $CONTAINER_ID editorconfig-checker --version | grep -F '4.1.0'
           podman exec $CONTAINER_ID rg --version | grep -Eq '^ripgrep 16\.0\.0( |$)'
           podman exec $CONTAINER_ID bash -lc 'test "$(command -v rg)" = /usr/local/bin/rg && ! rpm -q ripgrep >/dev/null 2>&1 && printf "foo123\n" | rg -P "(?<=foo)\d+" | grep -Fx "foo123"'
           podman exec $CONTAINER_ID yamllint --version | grep -F 'yamllint 1.38.0'
           podman exec $CONTAINER_ID gh --version | head -1 | grep -F 'gh version 2.108.0'
           podman exec $CONTAINER_ID glab --version | grep -F '1.140.0'
 
-          echo "=== Python 3.12 version ==="
-          podman exec $CONTAINER_ID python3.12 --version
-          podman exec $CONTAINER_ID python3.12 --version | grep -E '^Python 3\.12\.'
+          echo "=== Python ${EXPECTED_PYTHON} version ==="
+          podman exec $CONTAINER_ID "python${EXPECTED_PYTHON}" --version | grep -E "^Python ${EXPECTED_PYTHON}\."
+          podman exec $CONTAINER_ID pip --version | grep -F "(python ${EXPECTED_PYTHON})"
+          podman exec $CONTAINER_ID pip3 --version | grep -F "(python ${EXPECTED_PYTHON})"
 
           echo "=== OpenSSH version ==="
           podman exec $CONTAINER_ID ssh -V
@@ -544,11 +558,26 @@ jobs:
             test -d /usr/local/lib/node_modules/puppeteer-core
             test "$(pnpm --version)" = "12.30.1"
             test "$(marp --version | sed -n "s/^@marp-team\/marp-cli v\([^ ]*\).*/\1/p")" = "4.5.1"
-            test "$(mmdc --version)" = "11.17.0"
-            NODE_PATH=/usr/local/lib/node_modules node -e "const expected = {\"@antfu/ni\": \"30.6.0\", puppeteer: \"25.19.0\", \"puppeteer-core\": \"25.19.0\", minisearch: \"7.2.0\", \"@plantuml/core\": \"1.2026.10\", sharp: \"0.35.6\", minimist: \"1.2.8\", textlint: \"15.8.0\"}; for (const [name, version] of Object.entries(expected)) { const actual = require(\"/usr/local/lib/node_modules/\" + name + \"/package.json\").version; if (actual !== version) throw new Error(name + \": expected \" + version + \", got \" + actual); }"
+            test "$(mmdc --version)" = "12.2.0"
+            NODE_PATH=/usr/local/lib/node_modules node -e "const expected = {\"@antfu/ni\": \"30.6.0\", puppeteer: \"25.19.0\", \"puppeteer-core\": \"25.19.0\", minisearch: \"7.2.0\", \"@plantuml/core\": \"1.2026.10\", sharp: \"0.35.6\", minimist: \"1.2.8\", textlint: \"16.1.4\", \"textlint-rule-preset-ja-technical-writing\": \"12.1.0\", \"textlint-rule-preset-ja-spacing\": \"3.1.0\"}; for (const [name, version] of Object.entries(expected)) { const actual = require(\"/usr/local/lib/node_modules/\" + name + \"/package.json\").version; if (actual !== version) throw new Error(name + \": expected \" + version + \", got \" + actual); }"
             NODE_PATH=/usr/local/lib/node_modules node -e "const modules = [\"puppeteer-core\", \"minisearch\", \"sharp\", \"minimist\"]; for (const moduleName of modules) require(moduleName);"
             PLANTUML_MODULE=/usr/local/lib/node_modules/@plantuml/core/plantuml.js \
               node --input-type=module -e "await import(process.env.PLANTUML_MODULE);"
+          '
+
+          echo "=== textlint smoke test ==="
+          podman exec --user testuser --env HOME=/home/testuser $CONTAINER_ID bash -lc '
+            set -eu
+            mkdir -p /tmp/textlint-smoke
+            cd /tmp/textlint-smoke
+            printf "%s\n" "{\"rules\": {\"preset-ja-technical-writing\": true, \"preset-ja-spacing\": true}}" > .textlintrc.json
+            printf "%s\n" "これは確認用の文章です。" > ok.md
+            printf "%s\n" "これは、確認用の、とても、長い、文章です。" > ng.md
+            textlint --rules-base-directory /usr/local/lib/node_modules ok.md
+            if textlint --rules-base-directory /usr/local/lib/node_modules ng.md > ng.log; then
+              exit 1
+            fi
+            grep -F "ja-technical-writing/max-ten" ng.log
           '
 
           echo "=== Puppeteer system Chrome smoke test ==="
@@ -682,7 +711,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ secrets.DOCKERHUB_USERNAME }}/oracle-linux-${{ matrix.ol_version }}-dev
-          short-description: Oracle Linux ${{ matrix.ol_version }} dev container with Node.js 24, Java, .NET 10, Python, docs tools, Japanese support
+          short-description: Oracle Linux ${{ matrix.ol_version }} dev container with Node.js 26, Java, .NET 10, Python, docs tools, Japanese support
           readme-filepath: /tmp/dockerhub-readme.md
 
       - name: Export WSL rootfs and upload release asset
