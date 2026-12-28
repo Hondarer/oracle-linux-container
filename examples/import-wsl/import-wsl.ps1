@@ -1,6 +1,6 @@
 ﻿# Oracle Linux 開発環境を WSL2 にインポートする PowerShell スクリプト
 #
-# このスクリプトは、GitHub Releases から取得した WSL2 用 rootfs (tar.gz または tar) を使用し、
+# このスクリプトは、GitHub Releases から取得した WSL2 用 rootfs (tar.xz、tar.gz、tar) を使用し、
 # WSL2 ディストリビューションとしてインポートします。
 #
 # 前提条件:
@@ -316,7 +316,7 @@ function Main {
         Write-Success "一時ディレクトリを作成しました: $TempDir"
 
         if ([string]::IsNullOrEmpty($RootFsPath)) {
-            throw "rootfs ファイルのパスを -RootFsPath で指定してください。GitHub Releases から WSL 用 rootfs (tar.gz または tar) をダウンロードして指定してください。"
+            throw "rootfs ファイルのパスを -RootFsPath で指定してください。GitHub Releases から WSL 用 rootfs (tar.xz、tar.gz、tar) をダウンロードして指定してください。"
         }
         if (-not $hasExplicitWslDistroName) {
             throw "RootFsPath を使用してインストールする場合は -WslDistroName を指定してください"
@@ -358,7 +358,9 @@ function Main {
         Write-Host ""
         Write-Host "トラブルシューティング:"
         Write-Host "  - RootFsPath で指定した rootfs ファイルが存在するか確認してください"
-        Write-Host "  - 持ち込んだ rootfs が WSL 用 tar.gz または tar であることを確認してください"
+        Write-Host "  - 持ち込んだ rootfs が WSL 用の tar.xz、tar.gz、tar のいずれかであることを確認してください"
+        # see: https://github.com/microsoft/WSL/releases/tag/0.61.4
+        Write-Host "  - .tar.xz の取り込みには WSL 0.61.4 以降が必要です。wsl --update で更新してください"
         Write-Host "  - RootFsPath を使用する場合は -WslDistroName を指定してください"
         Write-Host "  - WSL2 が正しくインストールされているか確認してください"
         Write-Host ""

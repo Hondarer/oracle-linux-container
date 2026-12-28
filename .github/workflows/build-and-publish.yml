@@ -180,7 +180,7 @@ jobs:
         run: |
           echo "IMAGE_NAME=$(echo '${{ github.repository }}/oracle-linux-${{ matrix.ol_version }}-dev' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           SAFE_REF_NAME=$(printf '%s' '${{ github.ref_name }}' | sed 's#[/[:space:]]#-#g')
-          echo "WSL_ROOTFS_FILE=oracle-linux-${{ matrix.ol_version }}-dev-${SAFE_REF_NAME}-wsl-rootfs.tar.gz" >> $GITHUB_ENV
+          echo "WSL_ROOTFS_FILE=oracle-linux-${{ matrix.ol_version }}-dev-${SAFE_REF_NAME}-wsl-rootfs.tar.xz" >> $GITHUB_ENV
 
       - name: Set up Podman
         run: |
@@ -714,15 +714,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # podman export の失敗を、xz の終了コードで隠さない
+          set -o pipefail
+
           # WSL 用 rootfs のエクスポート
+          # wsl --import は WSL 0.61.4 以降で .tar.xz に対応している。
+          # see: https://github.com/microsoft/WSL/releases/tag/0.61.4
+          # 圧縮の強さは 6 とする。9 にしても大きさはほとんど変わらず、時間だけが 3 倍以上に延びる。
           echo "==> Exporting WSL rootfs..."
           CONTAINER_ID=$(podman create "$WSL_BUILD_IMAGE")
-          podman export $CONTAINER_ID | gzip -9 > "$WSL_ROOTFS_FILE"
+          podman export $CONTAINER_ID | xz -6 -T0 > "$WSL_ROOTFS_FILE"
           podman rm $CONTAINER_ID
 
-          # gzip および tar アーカイブの整合性を確認
-          gzip -t "$WSL_ROOTFS_FILE"
-          tar -tzf "$WSL_ROOTFS_FILE" etc/wsl.conf > /dev/null
+          # xz および tar アーカイブの整合性を確認
+          xz -t "$WSL_ROOTFS_FILE"
+          tar -tJf "$WSL_ROOTFS_FILE" etc/wsl.conf > /dev/null
 
           # ファイルサイズの記録
           ls -lh "$WSL_ROOTFS_FILE"
@@ -745,17 +751,6 @@ jobs:
                 --repo "${{ github.repository }}" \
                 --title "${{ github.ref_name }}" \
                 --generate-notes || true
-            fi
-
-            LEGACY_WSL_ROOTFS_FILE="OracleLinux${{ matrix.ol_version }}-Dev.tar.gz"
-            if gh release view "${{ github.ref_name }}" \
-              --repo "${{ github.repository }}" \
-              --json assets \
-              --jq '.assets[].name' | grep -Fx "$LEGACY_WSL_ROOTFS_FILE" > /dev/null; then
-              echo "==> Removing legacy GitHub Release asset: $LEGACY_WSL_ROOTFS_FILE"
-              gh release delete-asset "${{ github.ref_name }}" "$LEGACY_WSL_ROOTFS_FILE" \
-                --repo "${{ github.repository }}" \
-                --yes
             fi
 
             echo "==> Uploading GitHub Release asset: $WSL_ROOTFS_FILE"
@@ -797,6 +792,7 @@ jobs:
           echo "### Import to WSL2" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`powershell" >> $GITHUB_STEP_SUMMARY
           if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "# Requires WSL 0.61.4 or later (to update: wsl --update)" >> $GITHUB_STEP_SUMMARY
             echo "# 1. Download $WSL_ROOTFS_FILE from the GitHub Release assets" >> $GITHUB_STEP_SUMMARY
             echo "# 2. Download and run the import script" >> $GITHUB_STEP_SUMMARY
             echo "Invoke-WebRequest -Uri https://raw.githubusercontent.com/${{ github.repository }}/main/examples/import-wsl/import-wsl.ps1 -OutFile .\\import-wsl.ps1" >> $GITHUB_STEP_SUMMARY

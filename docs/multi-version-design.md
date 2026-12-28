@@ -128,8 +128,8 @@ GitHub リポジトリ (`Hondarer/doxybook2-bin`) から `linux-el${OL_VERSION}-
 - **ビルド引数**: `--build-arg OL_VERSION=${{ matrix.ol_version }}`
 - **テスト項目**: Node.js、Java、Python、.NET、Doxygen、PlantUML、sshd
 - **公開先**: `ghcr.io/hondarer/oracle-linux-container/oracle-linux-{8|9|10}-dev:TAG`
-- **WSL rootfs**: WSL インポート用 `tar.gz` を release asset として配布
-- **Release asset 名**: `oracle-linux-{8|9|10}-dev-{tag}-wsl-rootfs.tar.gz`
+- **WSL rootfs**: WSL インポート用 `tar.xz` を release asset として配布
+- **Release asset 名**: `oracle-linux-{8|9|10}-dev-{tag}-wsl-rootfs.tar.xz`
 - **プッシュ条件**: PR イベント以外の場合のみレジストリにプッシュ
 
 ### Dev Container 設定 — バージョン別構成
@@ -158,7 +158,7 @@ examples/devcontainer/
 
 `examples/import-wsl/import-wsl.ps1` は GitHub Releases から取得した WSL rootfs を WSL2 にインポートします。
 
-- **標準入力**: GitHub Releases から取得した `tar.gz` を `-RootFsPath` で指定
+- **標準入力**: GitHub Releases から取得した `tar.xz` を `-RootFsPath` で指定 (以前のリリースの `tar.gz` と、展開した `tar` も指定可能)
 - **ディストリビューション名**: `-WslDistroName` で指定 (必須)
 - **処理フロー**: ローカル rootfs 指定 → WSL インポート → 動作テスト
 - **安全性**: 既存ディストリビューションが存在する場合、データ消失の警告を表示

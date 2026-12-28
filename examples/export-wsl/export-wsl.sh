@@ -9,7 +9,7 @@ CONTAINERFILE_WSL="${SRC_DIR}/Containerfile.wsl"
 PREPARE_WSL_SCRIPT="${SRC_DIR}/wsl/prepare-wsl-rootfs.sh"
 
 IMAGE_REF=""
-OUTPUT_PATH="./wsl-rootfs.tar.gz"
+OUTPUT_PATH="./wsl-rootfs.tar.xz"
 SKIP_PULL=0
 
 TEMP_SUFFIX="$(date +%s)-$$"
@@ -28,8 +28,9 @@ Options:
                         ghcr.io/hondarer/oracle-linux-container/oracle-linux-8-dev:latest
                         hondarer/oracle-linux-10-dev:latest
                         registry.example.com/team/oracle-linux-8-dev:v1.2.3
-  --output <path>     Output path for the WSL rootfs tar.gz.
-                      Default: ./wsl-rootfs.tar.gz
+  --output <path>     Output path for the WSL rootfs tar.xz.
+                      The name must end with .tar.xz.
+                      Default: ./wsl-rootfs.tar.xz
   --skip-pull         Skip `podman pull` and use the local image as-is.
   --help              Show this help.
 EOF
@@ -96,8 +97,14 @@ if [ -z "${IMAGE_REF}" ]; then
     exit 1
 fi
 
+# 圧縮の形式と拡張子の不一致を防ぐ
+if [[ "${OUTPUT_PATH}" != *.tar.xz ]]; then
+    echo "Error: --output must end with .tar.xz: ${OUTPUT_PATH}" >&2
+    exit 1
+fi
+
 require_command podman
-require_command gzip
+require_command xz
 
 if [ ! -f "${CONTAINERFILE_WSL}" ]; then
     echo "Error: not found: ${CONTAINERFILE_WSL}" >&2
@@ -136,11 +143,11 @@ echo "==> Creating temporary container..."
 TEMP_CONTAINER_ID="$(podman create "${TEMP_IMAGE_TAG}")"
 
 echo "==> Exporting WSL rootfs..."
-podman export "${TEMP_CONTAINER_ID}" | gzip -c > "${OUTPUT_PATH}"
+podman export "${TEMP_CONTAINER_ID}" | xz -6 -T0 > "${OUTPUT_PATH}"
 
 echo "==> WSL rootfs exported successfully"
 ls -lh "${OUTPUT_PATH}"
 echo
 echo "Next step on Windows:"
-echo "  Copy the tar.gz to Windows, then run:"
+echo "  Copy the tar.xz to Windows, then run:"
 echo "  .\\import-wsl.ps1 -RootFsPath \"D:\\staging\\$(basename "${OUTPUT_PATH}")\" -WslDistroName \"OracleLinux8-Dev\""

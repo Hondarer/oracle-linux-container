@@ -11,10 +11,10 @@ WSL 用 rootfs は、積み上がったページ キャッシュを定期的に�
 
 ## 概要
 
-このスクリプトは、GitHub Releases から取得した WSL2 用 rootfs (`tar.gz` または `tar`) を使用し、WSL2 ディストリビューションとしてインポートします。
+このスクリプトは、GitHub Releases から取得した WSL2 用 rootfs (`tar.xz`、`tar.gz`、`tar`) を使用し、WSL2 ディストリビューションとしてインポートします。
 
-GitHub Releases から release asset として配布される `tar.gz` をローカルに保存し、`-RootFsPath` で指定して実行します。
-`tar.gz` を展開した `tar` ファイルをそのまま指定することもできます (`wsl --import` が `tar.gz` / `tar` の両形式を自動判別します)。
+GitHub Releases から release asset として配布される `tar.xz` をローカルに保存し、`-RootFsPath` で指定して実行します。
+以前のリリースの `tar.gz` や、展開した `tar` ファイルをそのまま指定することもできます (`wsl --import` が `tar.xz` / `tar.gz` / `tar` の形式を自動判別します)。
 
 Windows 標準の PowerShell のみを使用し、外部ツール (Docker、podman など) は不要です。
 
@@ -22,6 +22,7 @@ Windows 標準の PowerShell のみを使用し、外部ツール (Docker、podm
 
 - Windows 10 バージョン 2004 以降 (ビルド 19041 以降) または Windows 11
 - WSL2 がインストール済み
+- WSL 0.61.4 以降 (`tar.xz` を取り込む場合。[WSL 0.61.4 のリリース ノート](https://github.com/microsoft/WSL/releases/tag/0.61.4) を参照)
 - インターネット接続 (release asset から取得する場合)
 
 WSL2 がインストールされていない場合は、管理者の PowerShell で以下を実行し、再起動してください。
@@ -32,6 +33,13 @@ WSL2 がインストールされていない場合は、管理者の PowerShell 
 wsl --install --no-distribution
 ```
 
+WSL のバージョンは `wsl --version` で確認できます。
+0.61.4 より古い場合や、`--version` を使えない場合は、次を実行して更新してください。
+
+```powershell
+wsl --update
+```
+
 ## クイックスタート
 
 ### Release asset を使用する標準手順
@@ -39,7 +47,7 @@ wsl --install --no-distribution
 ```powershell
 # 1. GitHub Releases から対象バージョンの rootfs をダウンロード
 #    https://github.com/hondarer/oracle-linux-container/releases/latest
-#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz を Downloads に保存
+#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz を Downloads に保存
 
 # 2. スクリプトをダウンロード
 Invoke-WebRequest `
@@ -47,19 +55,19 @@ Invoke-WebRequest `
   -OutFile ".\import-wsl.ps1"
 
 # 3. OL8 をインポート
-$RootFs8 = "$env:USERPROFILE\Downloads\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs8 = "$env:USERPROFILE\Downloads\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs8 `
   -WslDistroName "OracleLinux8-Dev"
 
 # OL9 をインポートする場合
-$RootFs9 = "$env:USERPROFILE\Downloads\oracle-linux-9-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs9 = "$env:USERPROFILE\Downloads\oracle-linux-9-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs9 `
   -WslDistroName "OracleLinux9-Dev"
 
 # OL10 をインポートする場合
-$RootFs10 = "$env:USERPROFILE\Downloads\oracle-linux-10-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs10 = "$env:USERPROFILE\Downloads\oracle-linux-10-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs10 `
   -WslDistroName "OracleLinux10-Dev"
@@ -76,18 +84,18 @@ git clone https://github.com/hondarer/oracle-linux-container.git
 cd oracle-linux-container\examples\import-wsl
 
 # GitHub Releases から事前に取得した rootfs を指定して実行
-powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" -WslDistroName "OracleLinux8-Dev"
+powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" -WslDistroName "OracleLinux8-Dev"
 
 # カスタムパラメータで実行
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
-  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" `
+  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" `
   -WslDistroName "MyOracleLinux" `
   -InstallLocation "C:\WSL\MyDist"
 ```
 
 ### エアギャップ環境へ持ち込んで実行
 
-標準手順では、オンライン環境で GitHub Releases から `tar.gz` を取得し、USB メモリや社内配布ストレージなどでエアギャップ環境へ持ち込みます。
+標準手順では、オンライン環境で GitHub Releases から `tar.xz` を取得し、USB メモリや社内配布ストレージなどでエアギャップ環境へ持ち込みます。
 
 ```powershell
 # 1. オンライン環境でスクリプトを保存
@@ -96,30 +104,30 @@ Invoke-WebRequest `
   -OutFile ".\import-wsl.ps1"
 
 # 2. オンライン環境で GitHub Releases から rootfs をダウンロード
-#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz を保存
+#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz を保存
 
 # 3. エアギャップ環境へファイルを持ち込む
 #    - import-wsl.ps1
-#    - oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz
+#    - oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz
 
 # 4. エアギャップ環境でローカル rootfs を指定してインストール
-powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" -WslDistroName "OracleLinux8-Dev"
+powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" -WslDistroName "OracleLinux8-Dev"
 ```
 
 ## パラメータ
 
 ### RootFsPath
 
-事前に取得したローカルの WSL rootfs (`tar.gz` または `tar`) ファイルを指定します。
+事前に取得したローカルの WSL rootfs (`tar.xz`、`tar.gz`、`tar`) ファイルを指定します。
 通常は GitHub Releases からダウンロードしたファイルをここに指定します。
-`tar.gz` を展開した `tar` ファイルも指定できます。
+展開した `tar` ファイルも指定できます。
 **`-WslDistroName` の指定が必要です。**
 
 使用例:
 
 ```powershell
 # release asset として取得した rootfs を使用してインポート
-powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" -WslDistroName "OracleLinux8-Dev"
+powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" -WslDistroName "OracleLinux8-Dev"
 ```
 
 ### WslDistroName
@@ -131,7 +139,7 @@ WSL ディストリビューション名を指定します。必須です。
 ```powershell
 # カスタム名でインポート
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
-  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" `
+  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" `
   -WslDistroName "OracleLinux-Custom"
 ```
 
@@ -144,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
 ```powershell
 # カスタムディレクトリにインストール
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
-  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" `
+  -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" `
   -WslDistroName "OracleLinux8-Dev" `
   -InstallLocation "D:\WSL\OracleLinux"
 ```
@@ -153,7 +161,7 @@ powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
 
 ### オフラインインストールについて
 
-- `RootFsPath` に指定するファイルは、WSL2 に `wsl --import` できる rootfs (`tar.gz` または `tar`) を想定しています。
+- `RootFsPath` に指定するファイルは、WSL2 に `wsl --import` できる rootfs (`tar.xz`、`tar.gz`、`tar`) を想定しています。
 - `RootFsPath` を使用してインストールする場合は、インポート先を明確にするため `-WslDistroName` を必ず指定してください。
 
 ### 既存のディストリビューションについて
@@ -195,7 +203,7 @@ wsl --import OracleLinux8-Dev-Restored C:\WSL\Restored C:\backup\oracle-linux-ba
 
 ## 仕組み
 
-1. **rootfs 指定**: `-RootFsPath` でローカルの `tar.gz` または `tar` を指定
+1. **rootfs 指定**: `-RootFsPath` でローカルの `tar.xz`、`tar.gz`、`tar` を指定
 2. **既存ホームの退避 (必要時)**: 同名ディストリビューションが存在し移行を選択した場合、`/home` 配下を `tar.gz` として一時ディレクトリへ圧縮退避
 3. **WSL2 インポート**: `wsl.exe --import` でディストリビューションとして登録
 4. **ホーム復元 (必要時)**: 退避した `tar.gz` を新しいディストリビューションの `/home` に展開
@@ -485,7 +493,7 @@ wsl --list
 wsl --unregister OracleLinux8-Dev
 
 # 再度インポート (release asset を使用する標準手順)
-powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz" -WslDistroName "OracleLinux8-Dev"
+powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 -RootFsPath "D:\staging\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz" -WslDistroName "OracleLinux8-Dev"
 ```
 
 ### 起動後の状態が degraded になる
@@ -527,8 +535,8 @@ Remove-Item -Recurse -Force "$env:TEMP\wsl-import-*"
 
 ### WSL2 インポート形式
 
-release asset の rootfs は `tar.gz` 形式で、`wsl --import` コマンドで直接インポート可能です。
-`wsl --import` は `tar.gz` / `tar` の両形式を自動判別するため、`tar.gz` を展開した `tar` ファイルを `-RootFsPath` に指定してインポートすることもできます。
+release asset の rootfs は `tar.xz` 形式で、WSL 0.61.4 以降の `wsl --import` コマンドで直接インポート可能です。
+`wsl --import` は `tar.xz` / `tar.gz` / `tar` の形式を自動判別するため、以前のリリースの `tar.gz` や、展開した `tar` ファイルを `-RootFsPath` に指定してインポートすることもできます。
 
 ## 関連リンク
 

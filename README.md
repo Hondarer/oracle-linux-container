@@ -52,7 +52,7 @@ VS Code で `Dev Containers: Reopen in Container` を実行すると、開発ツ
 
 ### 🪟 WSL2 ディストリビューションとして利用（Windows）
 
-GitHub Releases から取得した WSL 用 rootfs (`tar.gz`) を、Windows 標準の PowerShell のみで WSL2 にインポートできます。
+GitHub Releases から取得した WSL 用 rootfs (`tar.xz`) を、Windows 標準の PowerShell のみで WSL2 にインポートできます。
 詳細は「[Windows 環境で WSL2 にインポート](#windows-環境で-wsl2-にインポート)」を参照してください。
 
 ### ⚙️ CI/CD での利用
@@ -460,7 +460,9 @@ podman system prune -f
 
 ## Windows 環境で WSL2 にインポート
 
-標準手順では、GitHub Releases に添付された WSL2 用 rootfs (`tar.gz`) を取得し、Windows 標準の PowerShell のみで WSL2 ディストリビューションとしてインポートします。
+標準手順では、GitHub Releases に添付された WSL2 用 rootfs (`tar.xz`) を取得し、Windows 標準の PowerShell のみで WSL2 ディストリビューションとしてインポートします。
+`tar.xz` のインポートには WSL 0.61.4 以降が必要です。古い場合は `wsl --update` で更新してください。
+以前のリリースは `.tar.gz` です。同じ手順で取り込めます。
 
 ### クイックスタート (Windows)
 
@@ -471,7 +473,7 @@ wsl --install --no-distribution
 
 # 1. GitHub Releases から OL8 用 rootfs をダウンロード
 #    https://github.com/hondarer/oracle-linux-container/releases/latest
-#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz を Downloads に保存
+#    例: oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz を Downloads に保存
 
 # 2. import-wsl.ps1 をダウンロード
 Invoke-WebRequest `
@@ -479,19 +481,19 @@ Invoke-WebRequest `
   -OutFile ".\import-wsl.ps1"
 
 # 3. OL8 をインポート
-$RootFs8 = "$env:USERPROFILE\Downloads\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs8 = "$env:USERPROFILE\Downloads\oracle-linux-8-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs8 `
   -WslDistroName "OracleLinux8-Dev"
 
 # OL9 の場合
-$RootFs9 = "$env:USERPROFILE\Downloads\oracle-linux-9-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs9 = "$env:USERPROFILE\Downloads\oracle-linux-9-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs9 `
   -WslDistroName "OracleLinux9-Dev"
 
 # OL10 の場合
-$RootFs10 = "$env:USERPROFILE\Downloads\oracle-linux-10-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.gz"
+$RootFs10 = "$env:USERPROFILE\Downloads\oracle-linux-10-dev-vYYYYMMDD.x.x-wsl-rootfs.tar.xz"
 powershell -ExecutionPolicy Bypass -File .\import-wsl.ps1 `
   -RootFsPath $RootFs10 `
   -WslDistroName "OracleLinux10-Dev"
